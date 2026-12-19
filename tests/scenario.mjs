@@ -188,6 +188,65 @@ export async function runScenario(call, label) {
   ok(r.j.transfers.find((t) => t.id === pendingTrf)?.status === 'rejected', '시즌 마무리 시 대기 송금 반려');
   ok(r.j.advanced.seasonName === '2학기' && r.j.classroom.classFund === 0, '새 시즌 이름 & 공동 기금 초기화');
 
+  // --- v1.3: 내가 직접 쓰는 감정 ---
+  r = await call('POST', '/api/student/diaries', { emotions: ['custom:😤:억울해', 'custom:🦄:유니콘', { emoji: '😭', label: '<b>엉엉' }], intensity: 3, content: '' }, S2);
+  ok(r.s === 200 || r.s === 201, '직접 쓴 감정으로 일기 저장', r.s);
+  ok(JSON.stringify(r.j.diary?.emotions) === JSON.stringify(['custom:😤:억울해', 'custom:😭:b엉엉']), '목록에 없는 이모티콘·위험 글자는 걸러짐', JSON.stringify(r.j.diary?.emotions));
+  r = await call('POST', '/api/student/diaries', { emotions: ['custom:🦄:유니콘', 'nope'], intensity: 3 }, S2);
+  ok(r.s === 400, '쓸 수 없는 감정만 있으면 거절', r.s);
+  r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
+  ok((r.j.emotionDistribution?.counts?.['custom:😤:억울해'] || 0) >= 1, '선생님 감정 분포에 직접 쓴 감정 집계');
+
+  // --- v1.3: 나의 STATUS · 우리반 친구들 · 명예의 전당 ---
+  home = (await call('GET', '/api/student/home', null, S1)).j;
+  ok(home.status && typeof home.status.roleDoneThisMonth === 'number', '나의 STATUS 정보');
+  ok(Array.isArray(home.peers) && home.peers.length === 8, '우리반 친구들 8명');
+  const peersText = JSON.stringify(home.peers);
+  ok(!peersText.includes('balance') && !peersText.includes('savings') && !peersText.includes('diar') && !peersText.includes('passwordHash') && !peersText.includes('"pin"'), '친구 정보에 위드·일기·비밀번호 없음');
+  ok(home.hallOfFame && !home.hallOfFame.settings, '학생은 명예의 전당 설정(제외 명단)을 못 봄');
+  r = await call('PATCH', `/api/teacher/classrooms/${cid}/hall-of-fame`, { weekLabel: '12월 셋째 주', picks: [{ icon: '🌟', label: '칭찬왕', studentIds: [st[2].id, 'stu_fake'], note: '친구를 도왔어요' }], autoBoards: { level: true, role: true, streak: false, saver: false }, excludedStudentIds: [st[0].id] }, T);
+  ok(r.s === 200 && r.j.hallOfFame.picks[0].studentIds.length === 1, '명예의 전당 저장 (없는 학생은 빠짐)', r.s);
+  ok(!r.j.hallOfFame.boards.find((b) => b.id === 'level').winners.some((w) => w.id === st[0].id), '제외한 학생은 자동 순위에 없음');
+  r = await call('PATCH', `/api/teacher/classrooms/${cid}/hall-of-fame`, { picks: [] }, O);
+  ok(r.s === 404, '다른 선생님은 명예의 전당 못 바꿈', r.s);
+  r = await call('PATCH', `/api/teacher/classrooms/${cid}/hall-of-fame`, { archive: true }, T);
+  ok(r.j.hallOfFame.history.length === 1 && r.j.hallOfFame.picks[0].studentIds.length === 0, '이번 주 보관하고 새로 시작');
+  home = (await call('GET', '/api/student/home', null, S2)).j;
+  ok(home.hallOfFame.history[0].weekLabel === '12월 셋째 주', '학생: 지난 명예의 전당');
+
+  // --- v1.3: 엑셀 명단 올리기 ---
+  r = await call('GET', `/api/teacher/classrooms/${cid}/roster-template`, null, T);
+  ok(r.j.studentRows?.length === 9 && r.j.roleRows?.[0]?.[0] === '역할', '지금 명단 양식');
+  const importBody = {
+    students: [
+      { line: 2, number: '1', name: st[0].name + '수정', pin: '', role: '' },
+      { line: 3, number: '20', name: '새친구', pin: '567', role: '엑셀 반장' },
+      { line: 4, number: '21', name: '', pin: '' },
+      { line: 5, number: '22', name: '틀린비번', pin: '12a4' },
+    ],
+    roles: [
+      { line: 2, title: '엑셀 반장', icon: '📣', description: '아침 인사를 이끌어요', salary: '90', baseXp: '12', capacity: '1', members: '20번, 2번' },
+      { line: 3, title: '엑셀 반장', salary: '10' },
+      { line: 4, title: '이상한 급여', salary: '많이' },
+    ],
+  };
+  r = await call('POST', `/api/teacher/classrooms/${cid}/import`, { ...importBody, dryRun: true }, T);
+  const pl = r.j.plan;
+  ok(pl && pl.counts.studentsAdd === 1 && pl.counts.studentsUpdate === 1 && pl.counts.studentsError === 2, '명단 미리 보기: 학생 추가1·수정1·오류2', JSON.stringify(pl?.counts));
+  ok(pl.counts.rolesAdd === 1 && pl.counts.rolesError === 2, '명단 미리 보기: 역할 추가1·오류2(중복·숫자 아님)', JSON.stringify(pl?.counts));
+  r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
+  ok(r.j.students.length === 8, '미리 보기는 아무것도 바꾸지 않음');
+  r = await call('POST', `/api/teacher/classrooms/${cid}/import`, importBody, O);
+  ok(r.s === 404, '다른 선생님은 명단 못 올림', r.s);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/import`, importBody, T);
+  ok(r.s === 200 && r.j.result.studentsAdd === 1, '명단 반영', r.s);
+  r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
+  const newKid = r.j.students.find((s) => s.number === 20);
+  const role = r.j.roles.find((x) => x.title === '엑셀 반장');
+  ok(newKid && newKid.name === '새친구' && r.j.students.find((s) => s.number === 1).name === st[0].name + '수정', '학생 추가·이름 수정 반영');
+  ok(role && role.salary === 90 && role.capacity === 2 && newKid.roleId === role.id && r.j.students.find((s) => s.number === 2).roleId === role.id, '역할 추가·담당 학생 배정(인원 자동 늘림)');
+  ok(Boolean(await login({ classCode: 'with-3-2', studentId: newKid.id, pin: '0567' })), '엑셀 비밀번호(567 → 0567)로 새 학생 로그인');
+
   console.log(`[${label}] 통과 ${pass} / 실패 ${failures.length}`);
   failures.forEach((f) => console.log(`   ❌ ${f}`));
   return failures.length;

@@ -11,8 +11,12 @@ import {
   computeLevelFromXp,
   availableTitles,
   resolveTitleLabel,
+  normalizeDiaryEmotions,
+  isNegativeEmotion,
+  resolveEmotion,
 } from './localPresets.js';
 import * as adv from './advancedFeatures.js';
+import * as cf from './classFeatures.js';
 
 const STORAGE_KEY = 'with_village_local_db_v1';
 const AVATAR_SPECIES = ['fox', 'bunny', 'bear', 'cat', 'shiba', 'chick', 'panda', 'frog'];
@@ -316,7 +320,6 @@ function recomputeStreak(db, studentId) {
 
 function computeAlerts(db, cls) {
   const preset = GRADE_PRESETS[cls.gradeBand] || GRADE_PRESETS.mid;
-  const negIds = new Set(preset.emotions.filter((e) => e.polarity === 'negative').map((e) => e.id));
   const alerts = [];
   for (const s of db.students.filter((x) => x.classroomId === cls.id && x.status === 'active')) {
     const list = db.diaries.filter((d) => d.studentId === s.id).sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -324,7 +327,7 @@ function computeAlerts(db, cls) {
     const latest = list[0];
     const reasons = [];
     if (latest.needHelp && latest.date >= daysAgo(3)) reasons.push('선생님께 대화/도움을 요청했어요');
-    if (list.length >= 3 && list.slice(0, 3).every((d) => (d.emotions || []).some((e) => negIds.has(e)))) {
+    if (list.length >= 3 && list.slice(0, 3).every((d) => (d.emotions || []).some((e) => isNegativeEmotion(e, preset)))) {
       reasons.push('최근 3회 연속 힘든 감정을 기록했어요');
     }
     if (reasons.length) {
@@ -654,6 +657,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
         : {},
       transfers: adv.describeTransfers(db, db.transfers.filter((x) => x.classroomId === cls.id)).slice(0, 80),
       seasons: adv.seasonSummaries(db, cls.id),
+      hallOfFame: cf.buildHallOfFame(db, cls, (s) => sanitizeStudent(db, s)),
       lanIp: null,
       port: location.port,
     };
@@ -926,6 +930,30 @@ export async function handleLocalApi(path, options = {}, token = '') {
     return { diary: d };
   }
 
+  // v1.3: 엑셀 명단 올리기 · 명예의 전당 (규칙은 classFeatures.js)
+  m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/roster-template$/);
+  if (method === 'GET' && m) {
+    return cf.rosterTemplateRows(db, ownedCls(needTeacher(), m[1]));
+  }
+  m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/import$/);
+  if (method === 'POST' && m) {
+    const cls = ownedCls(needTeacher(), m[1]);
+    if (body.dryRun) return { plan: cf.planRosterImport(db, cls, body) };
+    const ctx = { genId, createStudent: (...a) => makeStudent(...a), setPin: (s, pin) => (s.pin = pin) };
+    const result = cf.applyRosterImport(db, ctx, cls, body);
+    saveDb(db);
+    emitLocal('students_updated', cls.id);
+    return { result };
+  }
+  m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/hall-of-fame$/);
+  if (method === 'PATCH' && m) {
+    const cls = ownedCls(needTeacher(), m[1]);
+    cf.applyHallOfFame(db, cls, body, genId);
+    saveDb(db);
+    emitLocal('settings_updated', cls.id);
+    return { hallOfFame: cf.buildHallOfFame(db, cls, (s) => sanitizeStudent(db, s)) };
+  }
+
   // Phase 3: 송금 승인 · 학부모 리포트 · 시즌 마무리 (규칙은 advancedFeatures.js)
   m = pathname.match(/^\/api\/teacher\/transfers\/([^/]+)\/process$/);
   if (method === 'POST' && m) {
@@ -989,6 +1017,9 @@ export async function handleLocalApi(path, options = {}, token = '') {
       transfers: adv.describeTransfers(db, db.transfers.filter((x) => x.fromStudentId === student.id || x.toStudentId === student.id)).slice(0, 30),
       credit: adv.advancedSettings(classroom).enableCredit ? adv.computeCredit(db, classroom, student) : null,
       seasonRecords: adv.studentSeasonRecords(db, student.id),
+      status: cf.studentStatus(db, classroom, student),
+      peers: cf.classPeers(db, classroom, (s) => sanitizeStudent(db, s)),
+      hallOfFame: (({ settings, ...pub }) => pub)(cf.buildHallOfFame(db, classroom, (s) => sanitizeStudent(db, s))),
     };
   }
 
@@ -1018,7 +1049,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
     const { student, classroom } = needStudent();
     const date = todayLocal();
     const preset = GRADE_PRESETS[classroom.gradeBand] || GRADE_PRESETS.mid;
-    body.emotions = Array.isArray(body.emotions) ? body.emotions.filter(Boolean).slice(0, 3) : [];
+    body.emotions = normalizeDiaryEmotions(body.emotions, preset);
     body.intensity = Math.max(1, Math.min(preset.intensityMax, Number(body.intensity) || 2));
     body.content = String(body.content || '').trim().slice(0, 1000);
     if (!body.emotions.length) fail(400, '오늘의 감정을 1개 이상 골라 주세요!');

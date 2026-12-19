@@ -3,7 +3,9 @@
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents, triggerExportDownload } from './api.js';
 import { renderAvatarSvg, renderVillageTree, renderWithCoin } from './avatars.js';
 import { showToast, openModal, closeModal, copyText, setGradeBandTheme, txTypeLabel } from './components.js';
-import { SHOP_SECTIONS, SHOP_CATEGORY_LABELS, shopSectionOf } from './localPresets.js';
+import { SHOP_SECTIONS, SHOP_CATEGORY_LABELS, shopSectionOf, resolveEmotion } from './localPresets.js';
+import { parseStudentSheet, parseRoleSheet, guessSheetKind, AUTO_BOARDS } from './classFeatures.js';
+import { readSpreadsheet, buildXlsx, downloadBlob } from './xlsx.js';
 
 let tState = {
   teacher: null,
@@ -11,7 +13,7 @@ let tState = {
   classrooms: [],
   activeClassroomId: null,
   dashboard: null,
-  tab: 'home', // home | students | economy | diaries | settings
+  tab: 'home', // home | students | economy | diaries | fame | settings
   econSub: 'roles', // roles | settle | reward | shop | transfer
   shopSection: 'title', // title | coupon | snack | avatar
   diaryFilterDate: '',
@@ -249,6 +251,7 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
   else if (tState.tab === 'students') bodyHtml = renderStudentsTab(dash, preset);
   else if (tState.tab === 'economy') bodyHtml = renderEconomyTab(dash, preset);
   else if (tState.tab === 'diaries') bodyHtml = renderDiariesTab(dash, preset);
+  else if (tState.tab === 'fame') bodyHtml = renderFameTab(dash);
   else if (tState.tab === 'settings') bodyHtml = renderSettingsTab(dash, preset);
 
   container.innerHTML = `
@@ -283,6 +286,9 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
         </button>
         <button class="tab-btn ${tState.tab === 'diaries' ? 'active' : ''}" data-tab="diaries">
           💜 감정일기 (${dash.summary.todayDiaryCount}/${dash.summary.activeCount})
+        </button>
+        <button class="tab-btn ${tState.tab === 'fame' ? 'active' : ''}" data-tab="fame">
+          🏆 명예의 전당
         </button>
         <button class="tab-btn ${tState.tab === 'settings' ? 'active' : ''}" data-tab="settings">
           ⚙️ 학급 설정
@@ -909,9 +915,11 @@ function renderEconTransfer(dash) {
 }
 
 function renderDiariesTab(dash, preset) {
-  const emotionsMap = Object.fromEntries(preset.emotions.map((e) => [e.id, e]));
   const dist = dash.emotionDistribution;
-  const maxCount = Math.max(1, ...Object.values(dist.counts || {}));
+  const presetIds = new Set(preset.emotions.map((e) => e.id));
+  const customEntries = Object.entries(dist.counts || {}).filter(([id]) => !presetIds.has(id)).sort((a, b) => b[1] - a[1]);
+  const customTotal = customEntries.reduce((sum, [, c]) => sum + c, 0);
+  const maxCount = Math.max(1, customTotal, ...preset.emotions.map((e) => dist.counts?.[e.id] || 0));
   let filtered = dash.diaries;
   if (tState.diaryFilterDate) filtered = filtered.filter((d) => d.date === tState.diaryFilterDate);
   if (tState.diaryFilterStudent) filtered = filtered.filter((d) => d.studentId === tState.diaryFilterStudent);
@@ -935,6 +943,24 @@ function renderDiariesTab(dash, preset) {
             `;
             })
             .join('')}
+          ${
+            customTotal
+              ? `<div class="bar-row">
+                <div class="small font-bold">✏️ 직접 쓴 감정</div>
+                <div class="bar-track"><div class="bar-fill" style="width:${Math.round((customTotal / maxCount) * 100)}%;background:#d9d3f2;"></div></div>
+                <div class="small font-bold text-muted" style="text-align:right;">${customTotal}회</div>
+              </div>
+              <div class="flex-wrap" style="gap:6px;">
+                ${customEntries
+                  .slice(0, 8)
+                  .map(([id, c]) => {
+                    const em = resolveEmotion(id, preset);
+                    return `<span class="pill" style="background:${em.color};border-color:transparent;color:#3d352e;">${em.emoji} ${esc(em.label)} ${c}</span>`;
+                  })
+                  .join('')}
+              </div>`
+              : ''
+          }
         </div>
       </div>
 
@@ -975,8 +1001,8 @@ function renderDiariesTab(dash, preset) {
                       <span class="pill">${esc(d.date)}</span>
                       ${(d.emotions || [])
                         .map((eid) => {
-                          const em = emotionsMap[eid];
-                          return em ? `<span class="pill" style="background:${em.color};border-color:transparent;color:#3d352e;">${em.emoji} ${esc(em.label)}</span>` : '';
+                          const em = resolveEmotion(eid, preset);
+                          return `<span class="pill" style="background:${em.color};border-color:transparent;color:#3d352e;" ${em.custom ? 'title="학생이 직접 쓴 감정"' : ''}>${em.emoji} ${esc(em.label)}${em.custom ? ' ✏️' : ''}</span>`;
                         })
                         .join('')}
                       <span class="pill pill-lavender">강도 ${d.intensity}/${preset.intensityMax}</span>
@@ -1114,6 +1140,7 @@ function renderSettingsTab(dash, preset) {
       </div>
 
       <div class="stack">
+        ${renderImportCard()}
         <div class="card card-mint">
           <h3 style="margin:0 0 8px;">💾 데이터 백업 & 내보내기</h3>
           <p class="small text-muted" style="margin:0 0 14px;">학생 현황표(CSV/엑셀)나 전체 학급 데이터(JSON)를 언제든 내려받을 수 있어요.</p>
@@ -1364,6 +1391,8 @@ function openSeasonViewModal(season) {
 
 function bindTabListeners(container, dash, preset, reload) {
   const cls = dash.classroom;
+  bindImportCard(container, dash, reload);
+  bindFameTab(container, dash, reload);
 
   // Phase 3: 리포트 · 송금 승인 · 시즌 · 내보내기
   container.querySelector('#print-all-reports-btn')?.addEventListener('click', () => openReportModal(dash, null));
@@ -1821,5 +1850,365 @@ function bindTabListeners(container, dash, preset, reload) {
     });
     showToast('학급 설정이 저장되었어요! 학년군 프리셋도 바로 반영됐어요.', 'mint', 3000);
     reload();
+  });
+}
+
+
+/* =====================================================================
+   v1.3 엑셀로 명단 올리기 (학생 명단 · 1인1역 명단)
+   ===================================================================== */
+function renderImportCard() {
+  return `
+    <div class="card">
+      <h3 style="margin:0 0 6px;">📥 엑셀로 명단 올리기</h3>
+      <p class="small text-muted" style="margin:0 0 12px;">
+        학생 명단과 1인1역 명단을 엑셀(.xlsx)이나 CSV로 한 번에 넣을 수 있어요.
+        먼저 <b>지금 명단 내려받기</b>로 받은 파일을 고쳐서 올리면 가장 쉬워요.
+      </p>
+      <div class="flex-wrap mb-2">
+        <button type="button" class="btn btn-ghost btn-sm" id="roster-template-btn">⬇️ 지금 명단 엑셀로 내려받기</button>
+        <label class="btn btn-primary btn-sm" style="cursor:pointer;">
+          📤 엑셀 파일 올리기
+          <input type="file" id="roster-file-input" accept=".xlsx,.csv,.tsv,.txt" hidden />
+        </label>
+      </div>
+      <ul class="small text-soft" style="margin:0;padding-left:18px;line-height:1.7;">
+        <li><b>학생 명단</b> 시트: 번호 · 이름 · 비밀번호(비우면 1234) · 1인1역</li>
+        <li><b>1인1역</b> 시트: 역할 · 아이콘 · 하는 일 · 급여 · XP · 인원 · 담당 학생(예: 3번, 김민준)</li>
+        <li>같은 <b>번호</b>의 학생은 이름·비밀번호가 바뀌고, 같은 <b>이름</b>의 역할은 내용이 바뀌어요. 명단에 없는 학생은 지우지 않아요.</li>
+        <li>올리기 전에 무엇이 바뀌는지 먼저 보여 드려요.</li>
+      </ul>
+    </div>`;
+}
+
+function bindImportCard(container, dash, reload) {
+  const cls = dash.classroom;
+  container.querySelector('#roster-template-btn')?.addEventListener('click', async () => {
+    try {
+      const t = await api(`/api/teacher/classrooms/${cls.id}/roster-template`);
+      const blob = buildXlsx([
+        { name: '학생 명단', rows: t.studentRows, widths: [8, 14, 12, 18] },
+        { name: '1인1역', rows: t.roleRows, widths: [18, 8, 40, 8, 8, 8, 36] },
+      ]);
+      downloadBlob(blob, `${cls.className.replace(/[\\/:*?"<>|]/g, '')}_명단.xlsx`);
+      showToast('명단 엑셀을 내려받았어요. 고친 뒤 그대로 올려 주세요!', 'mint');
+    } catch (err) {
+      showToast(err.message, 'peach');
+    }
+  });
+  container.querySelector('#roster-file-input')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const sheets = await readSpreadsheet(file);
+      const body = { students: [], roles: [] };
+      const used = [];
+      for (const sh of sheets) {
+        const kind = guessSheetKind(sh.rows, sh.name);
+        if (kind === 'students' && !body.students.length) {
+          body.students = parseStudentSheet(sh.rows);
+          used.push(`학생 명단(${sh.name})`);
+        } else if (kind === 'roles' && !body.roles.length) {
+          body.roles = parseRoleSheet(sh.rows) || [];
+          used.push(`1인1역(${sh.name})`);
+        }
+      }
+      if (!body.students.length && !body.roles.length) {
+        showToast("명단을 찾지 못했어요. 첫 줄에 '번호, 이름' 또는 '역할, 급여' 같은 제목 칸이 있는지 확인해 주세요.", 'peach', 5000);
+        return;
+      }
+      openImportPreview(cls, body, used, file.name, reload);
+    } catch (err) {
+      showToast(err.message || '파일을 읽지 못했어요.', 'peach', 5000);
+    }
+  });
+}
+
+const IMPORT_BADGE = {
+  add: '<span class="pill pill-mint">새로 추가</span>',
+  update: '<span class="pill pill-sky">바뀜</span>',
+  same: '<span class="pill">그대로</span>',
+  error: '<span class="pill pill-rose">건너뜀</span>',
+};
+const ROLE_FIELD_LABEL = { icon: '아이콘', description: '하는 일', salary: '급여', baseXp: 'XP', capacity: '인원' };
+
+async function openImportPreview(cls, body, used, fileName, reload) {
+  const draw = async () => {
+    const { plan } = await api(`/api/teacher/classrooms/${cls.id}/import`, { method: 'POST', body: { ...body, dryRun: true } });
+    const c = plan.counts;
+    const studentTable = plan.students.length
+      ? `<h4 style="margin:14px 0 6px;">👧 학생 명단 ${plan.students.length}줄</h4>
+        <div style="max-height:240px;overflow:auto;">
+        <table class="data-table"><thead><tr><th>줄</th><th>번호</th><th>이름</th><th>1인1역</th><th>결과</th><th>내용</th></tr></thead><tbody>
+        ${plan.students
+          .map(
+            (r) => `<tr><td>${r.line}</td><td>${r.number ?? ''}</td><td>${esc(r.name)}</td><td>${esc(r.roleTitle || '')}</td><td>${IMPORT_BADGE[r.action]}</td>
+            <td class="small">${esc([...r.errors, ...r.changes.map((x) => `${x} 바뀜`), ...(r.warnings || [])].join(' · '))}</td></tr>`
+          )
+          .join('')}
+        </tbody></table></div>`
+      : '';
+    const roleTable = plan.roles.length
+      ? `<h4 style="margin:14px 0 6px;">🧹 1인1역 ${plan.roles.length}줄</h4>
+        <div style="max-height:240px;overflow:auto;">
+        <table class="data-table"><thead><tr><th>줄</th><th>역할</th><th>급여</th><th>인원</th><th>담당 학생</th><th>결과</th><th>내용</th></tr></thead><tbody>
+        ${plan.roles
+          .map(
+            (r) => `<tr><td>${r.line}</td><td>${esc(r.fields.icon)} ${esc(r.title)}</td><td>${r.fields.salary}</td><td>${r.fields.capacity}</td>
+            <td class="small">${esc(r.members.map((m) => `${m.number}번 ${m.name}`).join(', '))}</td><td>${IMPORT_BADGE[r.action]}</td>
+            <td class="small">${esc([...r.errors, ...r.changes.map((x) => `${ROLE_FIELD_LABEL[x] || x} 바뀜`)].join(' · '))}</td></tr>`
+          )
+          .join('')}
+        </tbody></table></div>`
+      : '';
+    const nothing = !(c.studentsAdd + c.studentsUpdate + c.rolesAdd + c.rolesUpdate + c.rolesHide);
+    openModal(
+      `
+      <h3 style="margin:0 0 6px;">📥 명단 올리기 미리 보기</h3>
+      <p class="small text-muted" style="margin:0 0 10px;">${esc(fileName)} · 읽은 시트: ${esc(used.join(', '))}</p>
+      <div class="flex-wrap">
+        ${plan.students.length ? `<span class="pill pill-mint">학생 추가 ${c.studentsAdd}</span><span class="pill pill-sky">학생 바뀜 ${c.studentsUpdate}</span>` : ''}
+        ${plan.roles.length ? `<span class="pill pill-mint">역할 추가 ${c.rolesAdd}</span><span class="pill pill-sky">역할 바뀜 ${c.rolesUpdate}</span>` : ''}
+        ${c.rolesHide ? `<span class="pill pill-peach">역할 숨김 ${c.rolesHide}</span>` : ''}
+        ${c.studentsError + c.rolesError ? `<span class="pill pill-rose">건너뛸 줄 ${c.studentsError + c.rolesError}</span>` : ''}
+      </div>
+      ${plan.warnings.length ? `<div class="notice-banner mt-2 small" style="display:block;">${plan.warnings.map((w) => `⚠️ ${esc(w)}`).join('<br/>')}</div>` : ''}
+      ${studentTable}${roleTable}
+      ${
+        plan.roles.length
+          ? `<label class="flex-wrap mt-2 small" style="gap:6px;cursor:pointer;">
+              <input type="checkbox" id="import-hide-missing" ${body.hideMissingRoles ? 'checked' : ''} />
+              엑셀에 없는 기존 역할은 숨기기 ${plan.hiddenRoles.length ? `(${esc(plan.hiddenRoles.map((h) => h.title).join(', '))})` : ''}
+            </label>`
+          : ''
+      }
+      <div class="flex-between mt-3">
+        <button type="button" class="btn btn-ghost" id="import-cancel">취소</button>
+        <button type="button" class="btn btn-primary" id="import-apply" ${nothing ? 'disabled' : ''}>${nothing ? '바뀔 내용이 없어요' : '이대로 반영하기'}</button>
+      </div>`,
+      { wide: true }
+    );
+    const root = document.querySelector('.modal-card');
+    root.querySelector('#import-cancel').addEventListener('click', closeModal);
+    root.querySelector('#import-hide-missing')?.addEventListener('change', (ev) => {
+      body.hideMissingRoles = ev.target.checked;
+      draw().catch((err) => showToast(err.message, 'peach'));
+    });
+    root.querySelector('#import-apply').addEventListener('click', async (ev) => {
+      ev.target.disabled = true;
+      try {
+        const { result } = await api(`/api/teacher/classrooms/${cls.id}/import`, { method: 'POST', body });
+        closeModal();
+        const parts = [];
+        if (result.studentsAdd || result.studentsUpdate) parts.push(`학생 ${result.studentsAdd}명 추가 · ${result.studentsUpdate}명 수정`);
+        if (result.rolesAdd || result.rolesUpdate) parts.push(`역할 ${result.rolesAdd}개 추가 · ${result.rolesUpdate}개 수정`);
+        if (result.assigned) parts.push(`역할 배정 ${result.assigned}명`);
+        showToast(`명단을 반영했어요! ${parts.join(' / ')}`, 'mint', 4500);
+        await reload();
+      } catch (err) {
+        ev.target.disabled = false;
+        showToast(err.message, 'peach');
+      }
+    });
+  };
+  try {
+    await draw();
+  } catch (err) {
+    showToast(err.message, 'peach');
+  }
+}
+
+/* =====================================================================
+   v1.3 명예의 전당 (선생님 설정)
+   ===================================================================== */
+function fameDraft(dash) {
+  if (!tState.fameDraft || tState.fameDraft.classId !== dash.classroom.id) {
+    const h = dash.hallOfFame;
+    tState.fameDraft = {
+      classId: dash.classroom.id,
+      weekLabel: h.weekLabel || '',
+      picks: h.picks.map((p) => ({ id: p.id, icon: p.icon, label: p.label, note: p.note || '', studentIds: [...p.studentIds] })),
+      autoBoards: { ...h.settings.autoBoards },
+      excludedStudentIds: [...h.settings.excludedStudentIds],
+    };
+  }
+  return tState.fameDraft;
+}
+
+function renderFameTab(dash) {
+  const draft = fameDraft(dash);
+  const h = dash.hallOfFame;
+  const students = dash.students.filter((s) => s.status === 'active');
+  const chip = (s, name, checked) => `
+    <label class="pick-chip ${checked ? 'on' : ''}">
+      <input type="checkbox" name="${name}" value="${esc(s.id)}" ${checked ? 'checked' : ''} />
+      ${s.number} ${esc(s.name)}
+    </label>`;
+  return `
+    <div class="grid grid-2">
+      <div class="card">
+        <div class="flex-between mb-2">
+          <h3 style="margin:0;">🏆 이번 주 명예의 전당</h3>
+          <span class="small text-soft">학생 화면의 '명예의 전당'에 바로 보여요</span>
+        </div>
+        <div class="field mb-2">
+          <label>기간 이름</label>
+          <input id="fame-week" class="input" maxlength="30" placeholder="예: 12월 셋째 주" value="${esc(draft.weekLabel)}" />
+        </div>
+        <div class="stack" style="gap:12px;">
+          ${draft.picks
+            .map(
+              (p, i) => `
+            <div class="card-soft fame-pick" data-pick-index="${i}">
+              <div class="flex-wrap mb-1" style="gap:6px;">
+                <input class="input" data-pick-icon style="width:58px;text-align:center;" maxlength="4" value="${esc(p.icon)}" aria-label="아이콘" />
+                <input class="input" data-pick-label style="flex:1;min-width:140px;" maxlength="20" value="${esc(p.label)}" aria-label="상 이름" />
+                <button type="button" class="btn btn-ghost btn-sm" data-pick-remove="${i}" title="이 칸 지우기">✕</button>
+              </div>
+              <div class="pick-chip-grid">${students.map((s) => chip(s, `pick-${i}`, p.studentIds.includes(s.id))).join('')}</div>
+              <input class="input mt-1" data-pick-note maxlength="40" placeholder="한 줄 칭찬 (예: 모둠 친구를 끝까지 도왔어요)" value="${esc(p.note)}" />
+            </div>`
+            )
+            .join('')}
+        </div>
+        <div class="flex-wrap mt-2">
+          ${draft.picks.length < 6 ? `<button type="button" class="btn btn-ghost btn-sm" id="fame-add-pick">＋ 상 추가</button>` : ''}
+        </div>
+        <div class="flex-between mt-3" style="gap:8px;">
+          <button type="button" class="btn btn-butter btn-sm" id="fame-archive" title="지금 내용을 '지난 명예의 전당'으로 옮기고 비워요">📚 이번 주 보관하고 새로 시작</button>
+          <button type="button" class="btn btn-primary" id="fame-save">저장하기</button>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card">
+          <h3 style="margin:0 0 6px;">📊 자동 TOP 3</h3>
+          <p class="small text-muted" style="margin:0 0 10px;">학생 기록으로 저절로 정해져요. 같은 값이면 같은 등수이고, 위드 잔액 순위는 만들지 않았어요.</p>
+          <div class="stack" style="gap:6px;">
+            ${AUTO_BOARDS.map(
+              (b) => `
+              <label class="flex-wrap" style="gap:8px;cursor:pointer;">
+                <input type="checkbox" data-auto-board="${b.id}" ${draft.autoBoards[b.id] ? 'checked' : ''} ${b.id === 'saver' && !dash.classroom.enableBank ? 'disabled' : ''} />
+                <span><b>${b.icon} ${esc(b.label)}</b> <span class="small text-soft">${esc(b.desc)}${b.id === 'saver' && !dash.classroom.enableBank ? ' (은행 기능이 꺼져 있어요)' : ''}</span></span>
+              </label>`
+            ).join('')}
+          </div>
+          <div class="field mt-2">
+            <label>순위에서 빼고 싶은 학생 (예: 전학 예정, 본인이 원하지 않는 경우)</label>
+            <div class="pick-chip-grid">${students.map((s) => chip(s, 'fame-exclude', draft.excludedStudentIds.includes(s.id))).join('')}</div>
+          </div>
+        </div>
+
+        <div class="card card-soft">
+          <h3 style="margin:0 0 8px;">👀 지금 학생에게 보이는 TOP 3</h3>
+          ${
+            h.boards.length
+              ? h.boards
+                  .map(
+                    (b) => `<div class="mb-1"><b>${b.icon} ${esc(b.label)}</b> ·
+                    ${b.winners.length ? b.winners.map((w) => `${w.rank}위 ${esc(w.name)}(${b.id === 'level' ? 'Lv.' + w.level + ' · ' + w.value + 'XP' : w.value + b.unit})`).join(', ') : '<span class="text-soft">아직 기록이 없어요</span>'}</div>`
+                  )
+                  .join('')
+              : '<p class="small text-soft" style="margin:0;">켜진 자동 순위가 없어요.</p>'
+          }
+        </div>
+
+        <div class="card card-soft">
+          <h3 style="margin:0 0 8px;">📚 지난 명예의 전당</h3>
+          ${
+            h.history.length
+              ? h.history
+                  .map(
+                    (w) => `<div class="mb-2"><b>${esc(w.weekLabel)}</b><br/><span class="small text-muted">${w.picks
+                      .map((p) => `${p.icon} ${esc(p.label)}: ${esc(p.students.map((s) => s.name).join(', ') || p.note || '-')}`)
+                      .join(' · ')}</span></div>`
+                  )
+                  .join('')
+              : '<p class="small text-soft" style="margin:0;">\'이번 주 보관하고 새로 시작\'을 누르면 여기에 쌓여요.</p>'
+          }
+        </div>
+      </div>
+    </div>`;
+}
+
+function collectFameDraft(container) {
+  const draft = tState.fameDraft;
+  if (!draft) return;
+  draft.weekLabel = container.querySelector('#fame-week')?.value || '';
+  container.querySelectorAll('.fame-pick').forEach((el) => {
+    const p = draft.picks[Number(el.getAttribute('data-pick-index'))];
+    if (!p) return;
+    p.icon = el.querySelector('[data-pick-icon]').value;
+    p.label = el.querySelector('[data-pick-label]').value;
+    p.note = el.querySelector('[data-pick-note]').value;
+    p.studentIds = [...el.querySelectorAll('input[type=checkbox]:checked')].map((x) => x.value);
+  });
+  container.querySelectorAll('[data-auto-board]').forEach((el) => (draft.autoBoards[el.getAttribute('data-auto-board')] = el.checked));
+  draft.excludedStudentIds = [...container.querySelectorAll('input[name="fame-exclude"]:checked')].map((x) => x.value);
+}
+
+function bindFameTab(container, dash, reload) {
+  if (tState.tab !== 'fame') return;
+  const cls = dash.classroom;
+  const redraw = () => {
+    container.querySelector('#t-tab-body').innerHTML = renderFameTab(dash);
+    bindFameTab(container, dash, reload);
+  };
+  const tabBody = container.querySelector('#t-tab-body');
+  if (tabBody && !tabBody.dataset.fameSync) {
+    // 실시간 새로고침이 와도 쓰던 내용이 사라지지 않도록 입력할 때마다 임시 저장해요.
+    tabBody.dataset.fameSync = '1';
+    const sync = () => tState.tab === 'fame' && collectFameDraft(container);
+    tabBody.addEventListener('input', sync);
+    tabBody.addEventListener('change', sync);
+  }
+  container.querySelectorAll('.pick-chip input').forEach((inp) =>
+    inp.addEventListener('change', () => {
+      const p = inp.closest('.fame-pick');
+      if (p && inp.checked && p.querySelectorAll('input[type=checkbox]:checked').length > 5) {
+        inp.checked = false;
+        showToast('한 상에는 5명까지 고를 수 있어요.', 'lavender');
+      }
+      inp.parentElement.classList.toggle('on', inp.checked);
+    })
+  );
+  container.querySelector('#fame-add-pick')?.addEventListener('click', () => {
+    collectFameDraft(container);
+    tState.fameDraft.picks.push({ id: '', icon: '🏅', label: '새로운 상', note: '', studentIds: [] });
+    redraw();
+  });
+  container.querySelectorAll('[data-pick-remove]').forEach((btn) =>
+    btn.addEventListener('click', () => {
+      collectFameDraft(container);
+      tState.fameDraft.picks.splice(Number(btn.getAttribute('data-pick-remove')), 1);
+      redraw();
+    })
+  );
+  container.querySelector('#fame-save')?.addEventListener('click', async () => {
+    collectFameDraft(container);
+    const { classId, ...payload } = tState.fameDraft;
+    try {
+      await api(`/api/teacher/classrooms/${cls.id}/hall-of-fame`, { method: 'PATCH', body: payload });
+      tState.fameDraft = null;
+      showToast('명예의 전당을 저장했어요! 학생 화면에 바로 보여요.', 'mint');
+      await reload();
+    } catch (err) {
+      showToast(err.message, 'peach');
+    }
+  });
+  container.querySelector('#fame-archive')?.addEventListener('click', async () => {
+    if (!confirm('지금 명예의 전당을 "지난 명예의 전당"으로 보관하고, 이번 칸을 비울까요? (저장하지 않은 수정 내용은 먼저 저장돼요)')) return;
+    collectFameDraft(container);
+    const { classId, ...payload } = tState.fameDraft;
+    try {
+      await api(`/api/teacher/classrooms/${cls.id}/hall-of-fame`, { method: 'PATCH', body: payload });
+      await api(`/api/teacher/classrooms/${cls.id}/hall-of-fame`, { method: 'PATCH', body: { archive: true } });
+      tState.fameDraft = null;
+      showToast('지난 기록으로 보관했어요. 새 주를 시작해요!', 'mint');
+      await reload();
+    } catch (err) {
+      showToast(err.message, 'peach');
+    }
   });
 }

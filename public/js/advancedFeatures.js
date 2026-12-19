@@ -13,6 +13,9 @@ import {
   computeLevelFromXp,
   resolveTitleLabel,
   shopTitleId,
+  normalizeDiaryEmotions,
+  isNegativeEmotion,
+  resolveEmotion,
 } from './localPresets.js';
 
 // ---------- 공통 도우미 ----------
@@ -377,8 +380,6 @@ function selTagCounts(xpLogs) {
 export function buildMonthlyReview(db, cls, student, monthParam, today = localDate()) {
   const month = normalizeMonth(monthParam, today);
   const preset = GRADE_PRESETS[cls.gradeBand] || GRADE_PRESETS.mid;
-  const emMap = Object.fromEntries(preset.emotions.map((e) => [e.id, e]));
-
   const diaries = db.diaries
     .filter((d) => d.studentId === student.id && d.date.startsWith(month))
     .sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -387,7 +388,10 @@ export function buildMonthlyReview(db, cls, student, monthParam, today = localDa
   const topEmotions = Object.entries(emotionCounts)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 3)
-    .map(([id, count]) => ({ id, count, emoji: emMap[id]?.emoji || '🙂', label: emMap[id]?.label || id, color: emMap[id]?.color || '#eee' }));
+    .map(([id, count]) => {
+      const em = resolveEmotion(id, preset);
+      return { id, count, emoji: em.emoji, label: em.label, color: em.color };
+    });
 
   const warmSentences = [];
   for (const d of diaries.slice().reverse()) {

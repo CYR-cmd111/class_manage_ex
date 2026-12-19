@@ -3,7 +3,7 @@
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents } from './api.js';
 import { renderAvatarSvg, renderVillageTree, renderWithCoin, SPECIES_OPTIONS, COLOR_OPTIONS } from './avatars.js';
 import { showToast, openModal, closeModal, showLevelUpModal, setGradeBandTheme, txTypeLabel } from './components.js';
-import { SHOP_SECTIONS, shopTitleId } from './localPresets.js';
+import { SHOP_SECTIONS, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
 
 let sState = {
   presets: null,
@@ -58,9 +58,12 @@ export async function renderStudentPortal(container, { presets, onLogout }) {
 // 학년군별 탭 이름: 고학년은 게임 메뉴처럼
 function tabLabels(band, terms) {
   if (band === 'high') {
-    return { home: '🗺️ 오늘의 퀘스트', wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 내 캐릭터' };
+    return { home: '🗺️ 오늘의 퀘스트', wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
   }
-  return { home: '🏠 오늘의 마을', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 내 성장' };
+  if (band === 'mid') {
+    return { home: '🏠 오늘의 마을', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+  }
+  return { home: '🏠 오늘의 마을', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
 }
 
 function paint(container, preset, onLogout, reload) {
@@ -77,7 +80,9 @@ function paint(container, preset, onLogout, reload) {
   else if (sState.tab === 'wallet') bodyHtml = renderWallet(preset, terms);
   else if (sState.tab === 'shop') bodyHtml = renderShop(preset, terms);
   else if (sState.tab === 'calendar') bodyHtml = renderCalendar(preset, terms);
-  else if (sState.tab === 'growth') bodyHtml = renderGrowth(preset, terms);
+  else if (sState.tab === 'growth') bodyHtml = renderStatusBoard(preset, terms) + renderGrowth(preset, terms);
+  else if (sState.tab === 'friends') bodyHtml = renderFriends();
+  else if (sState.tab === 'fame') bodyHtml = renderFame();
 
   container.innerHTML = `
     <div class="container">
@@ -144,6 +149,8 @@ function paint(container, preset, onLogout, reload) {
           ${esc(tabs.calendar)} ${unreadReply ? `<span class="tab-dot">♥</span>` : ''}
         </button>
         <button class="tab-btn ${sState.tab === 'growth' ? 'active' : ''}" data-s-tab="growth">${esc(tabs.growth)}</button>
+        <button class="tab-btn ${sState.tab === 'friends' ? 'active' : ''}" data-s-tab="friends">${esc(tabs.friends)}</button>
+        <button class="tab-btn ${sState.tab === 'fame' ? 'active' : ''}" data-s-tab="fame">${esc(tabs.fame)}</button>
       </div>
 
       <div>${bodyHtml}</div>
@@ -161,6 +168,9 @@ function paint(container, preset, onLogout, reload) {
   container.querySelector('#s-avatar-click')?.addEventListener('click', () => {
     sState.tab = 'growth';
     paint(container, preset, onLogout, reload);
+  });
+  container.querySelectorAll('[data-peer]').forEach((btn) => {
+    btn.addEventListener('click', () => openPeerModal(btn.getAttribute('data-peer')));
   });
   container.querySelectorAll('[data-s-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -227,6 +237,7 @@ function renderHome(preset, terms) {
               })
               .join('')}
           </div>
+          ${renderCustomEmotionRow(preset)}
         </div>
 
         <div class="field mb-2">
@@ -602,7 +613,6 @@ function renderShop(preset, terms) {
 
 function renderCalendar(preset) {
   const { diaries, today } = sState.home;
-  const emMap = Object.fromEntries(preset.emotions.map((e) => [e.id, e]));
   const year = sState.calYear;
   const month = sState.calMonth;
   const firstDay = new Date(year, month, 1).getDay();
@@ -614,7 +624,7 @@ function renderCalendar(preset) {
   for (let day = 1; day <= daysInMonth; day++) {
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     const entry = diaryMap[dateStr];
-    const firstEm = entry ? emMap[entry.emotions?.[0]] : null;
+    const firstEm = entry && entry.emotions?.length ? resolveEmotion(entry.emotions[0], preset) : null;
     cells.push(`
       <button type="button" class="cal-cell ${entry ? 'has-entry' : ''} ${dateStr === today ? 'is-today' : ''}" style="${firstEm ? `background:${firstEm.color};` : ''}" data-cal-date="${dateStr}">
         <span>${day}</span>
@@ -829,6 +839,11 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
       repaint();
     });
   });
+  container.querySelector('#custom-emotion-btn')?.addEventListener('click', () => {
+    const ta = container.querySelector('#diary-text-area');
+    if (ta) sState.diaryContent = ta.value;
+    openCustomEmotionModal(repaint);
+  });
   container.querySelectorAll('[data-int-pick]').forEach((btn) => {
     btn.addEventListener('click', () => {
       sState.intensity = Number(btn.getAttribute('data-int-pick'));
@@ -988,14 +1003,13 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
       const dateStr = btn.getAttribute('data-cal-date');
       const entry = sState.home.diaries.find((d) => d.date === dateStr);
       if (!entry) return;
-      const emMap = Object.fromEntries(preset.emotions.map((e) => [e.id, e]));
       openModal(`
         <h3 style="margin:0 0 8px;">📅 ${esc(dateStr)} 내 마음 기록</h3>
         <div class="flex-wrap mb-2">
           ${(entry.emotions || [])
             .map((eid) => {
-              const em = emMap[eid];
-              return em ? `<span class="pill" style="background:${em.color};border-color:transparent;color:#3d352e;">${em.emoji} ${esc(em.label)}</span>` : '';
+              const em = resolveEmotion(eid, preset);
+              return `<span class="pill" style="background:${em.color};border-color:transparent;color:#3d352e;">${em.emoji} ${esc(em.label)}</span>`;
             })
             .join('')}
           <span class="pill pill-lavender">강도 ${entry.intensity}/${preset.intensityMax}</span>
@@ -1096,4 +1110,278 @@ function openReviewModal(r) {
   `,
     { wide: true }
   );
+}
+
+
+/* ---------- 내 감정 직접 쓰기 ---------- */
+function renderCustomEmotionRow(preset) {
+  const presetIds = new Set(preset.emotions.map((e) => e.id));
+  const past = [];
+  for (const d of sState.home.diaries || []) {
+    for (const t of d.emotions || []) if (!presetIds.has(t) && !past.includes(t)) past.push(t);
+  }
+  const chips = [...new Set([...sState.selectedEmotions.filter((t) => !presetIds.has(t)), ...past])].slice(0, 6);
+  return `
+    <div class="custom-emotion-row">
+      ${chips
+        .map((t) => {
+          const em = resolveEmotion(t, preset);
+          const selected = sState.selectedEmotions.includes(t);
+          return `<button type="button" class="emotion-btn emotion-btn-custom ${selected ? 'selected' : ''}" style="${selected ? `background:${em.color};` : ''}" data-em-pick="${esc(t)}" title="내가 쓴 감정">
+            <span class="emotion-emoji">${em.emoji}</span><span class="emotion-label">${esc(em.label)}</span></button>`;
+        })
+        .join('')}
+      <button type="button" class="emotion-btn emotion-btn-add" id="custom-emotion-btn">
+        <span class="emotion-emoji">✏️</span><span class="emotion-label">내 감정 직접 쓰기</span>
+      </button>
+    </div>`;
+}
+
+function openCustomEmotionModal(repaint) {
+  const groups = [
+    ['positive', '좋은 기분'],
+    ['neutral', '그저 그래요'],
+    ['negative', '힘든 기분'],
+  ];
+  let picked = '';
+  openModal(`
+    <h3 style="margin:0 0 6px;">✏️ 내 감정 직접 쓰기</h3>
+    <p class="small text-muted" style="margin:0 0 12px;">보기에 없는 감정이 있다면 이름을 붙이고 어울리는 표정을 골라 보세요.</p>
+    <div class="field mb-2">
+      <label for="ce-label">감정 이름 (${CUSTOM_EMOTION_MAX_LABEL}글자까지)</label>
+      <input id="ce-label" class="input" maxlength="${CUSTOM_EMOTION_MAX_LABEL}" placeholder="예: 억울해, 설레, 뿌듯해" autocomplete="off" />
+    </div>
+    ${groups
+      .map(
+        ([key, label]) => `
+      <div class="field mb-2">
+        <label>${label}</label>
+        <div class="ce-emoji-grid">
+          ${CUSTOM_EMOTION_EMOJIS[key].map((e) => `<button type="button" class="ce-emoji" data-ce-emoji="${e}" aria-label="${label} ${e}">${e}</button>`).join('')}
+        </div>
+      </div>`
+      )
+      .join('')}
+    <div class="flex-between mt-2" style="gap:8px;">
+      <span id="ce-preview" class="pill">표정과 이름을 골라 주세요</span>
+      <button type="button" class="btn btn-lavender" id="ce-add">감정 넣기</button>
+    </div>
+  `);
+  const root = document.querySelector('.modal-card') || document;
+  const input = root.querySelector('#ce-label');
+  const preview = root.querySelector('#ce-preview');
+  const update = () => {
+    const label = input.value.trim();
+    preview.textContent = picked || label ? `${picked || '❔'} ${label || '감정 이름'}` : '표정과 이름을 골라 주세요';
+  };
+  input.addEventListener('input', update);
+  root.querySelectorAll('[data-ce-emoji]').forEach((b) =>
+    b.addEventListener('click', () => {
+      picked = b.getAttribute('data-ce-emoji');
+      root.querySelectorAll('[data-ce-emoji]').forEach((x) => x.classList.toggle('selected', x === b));
+      update();
+    })
+  );
+  root.querySelector('#ce-add').addEventListener('click', () => {
+    if (!input.value.trim()) return showToast('감정 이름을 적어 주세요.', 'lavender');
+    if (!picked) return showToast('어울리는 표정을 하나 골라 주세요.', 'lavender');
+    const token = makeCustomEmotion(picked, input.value);
+    if (!token) return showToast('감정 이름에 쓸 수 없는 글자가 있어요.', 'lavender');
+    if (!sState.selectedEmotions.includes(token)) {
+      if (sState.selectedEmotions.length >= 3) return showToast('감정은 최대 3개까지 고를 수 있어요! 하나를 빼고 다시 넣어 주세요.', 'lavender');
+      sState.selectedEmotions = [...sState.selectedEmotions, token];
+    }
+    closeModal();
+    repaint();
+  });
+  setTimeout(() => input.focus(), 50);
+}
+
+
+/* =====================================================================
+   v1.3 나의 STATUS · 우리반 친구들 · 명예의 전당
+   ===================================================================== */
+function statTile(icon, label, value, sub = '') {
+  return `<div class="status-tile">
+    <div class="status-tile-icon">${icon}</div>
+    <div class="status-tile-label">${esc(label)}</div>
+    <div class="status-tile-value">${value}</div>
+    ${sub ? `<div class="status-tile-sub">${esc(sub)}</div>` : ''}
+  </div>`;
+}
+
+function renderStatusBoard(preset, terms) {
+  const { student, classroom, role, todayCheck, status, credit } = sState.home;
+  if (!status) return '';
+  const band = classroom.gradeBand;
+  const xpLeft = Math.max(0, student.neededXp - student.currentXp);
+  const titleCount = (student.unlockedTitles || []).length;
+  const monthNum = Number(status.month.slice(5));
+  const tiles = [
+    statTile('⭐', '레벨', `Lv.${student.level}`, `다음 레벨까지 ${xpLeft} XP`),
+    statTile('✨', `${monthNum}월에 모은 XP`, `${formatNum(status.monthXp)}`, `전체 ${formatNum(student.xp)} XP`),
+    statTile('💰', `보유 ${classroom.currencyName || '위드'}`, formatNum(student.balance), classroom.enableBank ? `저축 ${formatNum(student.savingsBalance || 0)}` : ''),
+    credit ? statTile('🌟', '신용등급', esc(credit.grade), `${credit.score}점`) : '',
+    statTile('🧹', `${monthNum}월 ${terms.role || '1인 1역'}`, `${status.roleDoneThisMonth}회`, `지금까지 ${status.roleDoneTotal}회`),
+    statTile('🔥', '연속 마음 기록', `${student.streakCount || 0}일`, `${monthNum}월 ${status.diaryThisMonth}편`),
+    statTile('🎟️', '가진 쿠폰', `${status.couponCount}장`),
+    statTile('🏷️', '칭호 · 뱃지', `${titleCount} · ${(student.badges || []).length}`, '칭호 · 뱃지'),
+  ].join('');
+  const checkLabel = !todayCheck ? '오늘 확인 전' : todayCheck.status === 'done' ? '오늘 완료 ✅' : todayCheck.status === 'missed' ? '오늘은 못 했어요' : '오늘은 쉬어요';
+  return `
+    <div class="card status-board mb-3">
+      <div class="flex-between mb-2">
+        <h3 style="margin:0;">${band === 'high' ? '⚔️' : band === 'mid' ? '📊' : '✨'} 나의 ${band === 'low' ? '성장 기록' : 'STATUS'}</h3>
+        <span class="pill">${esc(student.selectedTitleLabel || '')}</span>
+      </div>
+      <div class="status-grid">${tiles}</div>
+      <div class="grid grid-2 mt-3">
+        <div class="card-soft">
+          <div class="small font-bold text-muted mb-1">나의 ${esc(terms.role || '1인 1역')}</div>
+          ${
+            role
+              ? `<div class="flex" style="gap:10px;align-items:center;">
+                  <span style="font-size:2rem;">${esc(role.icon || '⭐')}</span>
+                  <div><div class="font-bold">${esc(role.title)}</div>
+                  <div class="small text-muted">급여 ${formatNum(role.salary)} ${esc(classroom.currencyName || '위드')} · +${role.baseXp} XP · ${checkLabel}</div></div>
+                </div>`
+              : '<div class="small text-soft">아직 맡은 역할이 없어요. 선생님께 여쭤보세요!</div>'
+          }
+        </div>
+        <div class="card-soft">
+          <div class="small font-bold text-muted mb-1">최근 성장 기록</div>
+          ${
+            status.recent.length
+              ? `<div class="stack" style="gap:4px;">${status.recent
+                  .slice(0, 6)
+                  .map(
+                    (r) => `<div class="flex-between small"><span>${esc(r.reason || (r.kind === 'xp' ? '경험치' : '받은 위드'))}</span>
+                    <b class="${r.kind === 'xp' ? 'xp-gain' : 'amt-plus'}">+${formatNum(r.amount)} ${r.kind === 'xp' ? 'XP' : esc(classroom.currencyName || '위드')}</b></div>`
+                  )
+                  .join('')}</div>`
+              : '<div class="small text-soft">감정일기와 1인 1역으로 첫 기록을 만들어 보세요!</div>'
+          }
+        </div>
+      </div>
+    </div>`;
+}
+
+function renderFriends() {
+  const { peers = [], student } = sState.home;
+  return `
+    <div class="card">
+      <div class="flex-between mb-2">
+        <h3 style="margin:0;">👫 우리반 친구들 <span class="small text-muted">${peers.length}명</span></h3>
+        <span class="small text-soft">친구를 누르면 칭호와 뱃지를 볼 수 있어요</span>
+      </div>
+      <p class="small text-soft" style="margin:0 0 12px;">🔒 친구의 위드와 감정일기는 보이지 않아요.</p>
+      <div class="peer-grid">
+        ${peers
+          .map(
+            (p) => `
+          <button type="button" class="peer-card ${p.id === student.id ? 'is-me' : ''}" data-peer="${esc(p.id)}">
+            ${p.id === student.id ? '<span class="peer-me">나</span>' : ''}
+            <div class="peer-avatar">${renderAvatarSvg(p.avatar, 72)}</div>
+            <div class="peer-name">${p.number}번 ${esc(p.name)}</div>
+            <div class="flex-wrap" style="justify-content:center;gap:4px;">
+              <span class="pill pill-butter">Lv.${p.level}</span>
+              ${p.role ? `<span class="pill">${esc(p.role.icon || '')} ${esc(p.role.title)}</span>` : ''}
+            </div>
+            <div class="peer-title">${esc(p.titleLabel || '')}</div>
+          </button>`
+          )
+          .join('')}
+      </div>
+    </div>`;
+}
+
+function openPeerModal(peerId) {
+  const p = (sState.home.peers || []).find((x) => x.id === peerId);
+  if (!p) return;
+  openModal(`
+    <div class="text-center">
+      <div class="flex" style="justify-content:center;">${renderAvatarSvg(p.avatar, 120)}</div>
+      <h3 style="margin:10px 0 4px;">${p.number}번 ${esc(p.name)}</h3>
+      <div class="flex-wrap" style="justify-content:center;gap:6px;">
+        <span class="pill pill-butter">Lv.${p.level}</span>
+        <span class="pill pill-lavender">🏷️ ${esc(p.titleLabel || '')}</span>
+        ${p.role ? `<span class="pill">${esc(p.role.icon || '')} ${esc(p.role.title)}</span>` : ''}
+      </div>
+    </div>
+    <div class="divider"></div>
+    <div class="small font-bold text-muted mb-1">가진 칭호 ${p.titles.length}개</div>
+    <div class="flex-wrap mb-2" style="gap:6px;">${p.titles.map((t) => `<span class="pill">${esc(t)}</span>`).join('') || '<span class="small text-soft">아직 없어요</span>'}</div>
+    <div class="small font-bold text-muted mb-1">받은 뱃지 ${p.badges.length}개</div>
+    <div class="flex-wrap" style="gap:6px;">${p.badges.map((b) => `<span class="pill pill-mint">${b.icon} ${esc(b.name)}</span>`).join('') || '<span class="small text-soft">아직 없어요</span>'}</div>
+    <button type="button" class="btn btn-ghost btn-block mt-3" id="peer-close">닫기</button>
+  `);
+  document.querySelector('#peer-close')?.addEventListener('click', closeModal);
+}
+
+function fameStudent(s, size = 56) {
+  return `<div class="fame-student">
+    <div>${renderAvatarSvg(s.avatar, size)}</div>
+    <div class="fame-student-name">${esc(s.name)}</div>
+  </div>`;
+}
+
+function renderPodium(board) {
+  const valueText = (w) => (board.id === 'level' ? `Lv.${w.level} · ${formatNum(w.value)}XP` : `${formatNum(w.value)}${board.unit}`);
+  const byRank = (r) => board.winners.filter((w) => w.rank === r);
+  const col = (rank) => {
+    const list = byRank(rank);
+    return `<div class="podium-col podium-${rank}">
+      <div class="podium-people">${list.slice(0, 3).map((w) => fameStudent(w, list.length > 1 ? 44 : rank === 1 ? 64 : 52)).join('')}</div>
+      ${list.length > 3 ? `<div class="podium-more">${esc(list.slice(3).map((w) => w.name).join(', '))}</div>` : ''}
+      ${list.length > 1 ? `<div class="podium-tie">공동 ${rank}위 ${list.length}명</div>` : ''}
+      <div class="podium-step"><span class="podium-rank">${rank}</span>${list[0] ? `<span class="podium-value">${valueText(list[0])}</span>` : ''}</div>
+    </div>`;
+  };
+  return `
+    <div class="card fame-board">
+      <h4 style="margin:0 0 2px;">${board.icon} ${esc(board.label)}</h4>
+      <p class="small text-soft" style="margin:0 0 10px;">${esc(board.desc)}</p>
+      ${board.winners.length ? `<div class="podium">${col(2)}${col(1)}${col(3)}</div>` : '<p class="small text-soft" style="margin:0;">아직 기록이 없어요. 첫 주인공이 되어 보세요!</p>'}
+    </div>`;
+}
+
+function renderFame() {
+  const h = sState.home.hallOfFame;
+  if (!h) return '';
+  const picks = h.picks.filter((p) => p.students.length || p.note);
+  return `
+    <div class="card fame-hero mb-3">
+      <div class="flex-between mb-2">
+        <h3 style="margin:0;">🏆 명예의 전당 ${h.weekLabel ? `<span class="small text-muted">· ${esc(h.weekLabel)}</span>` : ''}</h3>
+        <span class="small text-soft">선생님이 고른 이번 주의 멋진 친구들</span>
+      </div>
+      ${
+        picks.length
+          ? `<div class="fame-picks">${picks
+              .map(
+                (p) => `<div class="fame-pick-card">
+              <div class="fame-pick-title">${esc(p.icon)} ${esc(p.label)}</div>
+              <div class="flex-wrap" style="justify-content:center;gap:10px;">${p.students.map((s) => fameStudent(s)).join('')}</div>
+              ${p.note ? `<div class="fame-note">“${esc(p.note)}”</div>` : ''}
+            </div>`
+              )
+              .join('')}</div>`
+          : '<p class="small text-soft" style="margin:0;">선생님이 곧 이번 주 명예의 전당을 발표할 거예요! ✨</p>'
+      }
+    </div>
+    ${h.boards.length ? `<div class="grid grid-2 mb-3">${h.boards.map(renderPodium).join('')}</div>` : ''}
+    ${
+      h.history.length
+        ? `<div class="card card-soft">
+          <h4 style="margin:0 0 8px;">📚 지난 명예의 전당</h4>
+          ${h.history
+            .map(
+              (w) => `<div class="mb-2"><b>${esc(w.weekLabel)}</b><div class="small text-muted">${w.picks
+                .map((p) => `${esc(p.icon)} ${esc(p.label)}: ${esc(p.students.map((s) => s.name).join(', ') || p.note || '-')}`)
+                .join(' · ')}</div></div>`
+            )
+            .join('')}
+        </div>`
+        : ''
+    }`;
 }

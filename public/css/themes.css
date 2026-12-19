@@ -600,3 +600,52 @@ html[data-theme="high"] .levelup-badge {
 }
 html[data-theme="high"] .brand-mark-badge { background: linear-gradient(180deg, #ffd96e 0%, #f2ad1f 100%); border-radius: 6px; box-shadow: none; }
 html[data-theme="high"] .board-screen { background: transparent; }
+
+/* ---------- v1.3 나의 STATUS · 친구들 · 명예의 전당 ---------- */
+html[data-theme="mid"] .status-tile,
+html[data-theme="mid"] .peer-card,
+html[data-theme="mid"] .fame-pick-card { border: 2px solid var(--ink); }
+html[data-theme="mid"] .peer-card:hover { box-shadow: var(--shadow-sm); }
+html[data-theme="mid"] .status-tile-value,
+html[data-theme="mid"] .peer-name,
+html[data-theme="mid"] .fame-pick-title,
+html[data-theme="mid"] .podium-rank { font-family: var(--display); font-weight: 400; }
+html[data-theme="mid"] .podium-step { border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); }
+html[data-theme="mid"] .fame-pick-card { background: #fff6d6; box-shadow: var(--shadow-sm); }
+
+html[data-theme="high"] .status-tile {
+  background: rgba(10, 8, 34, 0.5);
+  border: 1.5px solid var(--edge);
+  border-radius: 6px;
+}
+html[data-theme="high"] .status-tile-value { font-family: var(--display); font-weight: 400; color: var(--gold); font-size: 1.6rem; }
+html[data-theme="high"] .status-tile-label { color: var(--text-muted); }
+html[data-theme="high"] .status-board { border-top: 2px solid var(--mana); }
+html[data-theme="high"] .peer-card {
+  background: linear-gradient(180deg, #252060 0%, #1c1849 100%);
+  border: 1.5px solid var(--edge);
+  border-radius: 8px;
+}
+html[data-theme="high"] .peer-card:hover { border-color: var(--mana); box-shadow: 0 0 16px rgba(67, 217, 255, 0.25); }
+html[data-theme="high"] .peer-card.is-me { border-color: var(--gold); background: linear-gradient(180deg, #3a2f5e 0%, #1c1849 100%); }
+html[data-theme="high"] .peer-name,
+html[data-theme="high"] .fame-pick-title,
+html[data-theme="high"] .podium-rank { font-family: var(--display); font-weight: 400; }
+html[data-theme="high"] .peer-title { color: var(--gold); }
+html[data-theme="high"] .fame-hero { border-top: 2px solid var(--gold); }
+html[data-theme="high"] .fame-pick-card {
+  background: linear-gradient(180deg, rgba(255, 201, 64, 0.14) 0%, rgba(10, 8, 34, 0.4) 100%);
+  border: 1.5px solid rgba(255, 201, 64, 0.55);
+  border-radius: 8px;
+}
+html[data-theme="high"] .fame-note { color: var(--text-muted); }
+html[data-theme="high"] .podium-1 .podium-step { background: linear-gradient(180deg, #ffe08a 0%, #f2a91a 100%); color: #2a1700; box-shadow: 0 0 18px rgba(255, 201, 64, 0.45); }
+html[data-theme="high"] .podium-2 .podium-step { background: linear-gradient(180deg, #e8ecf8 0%, #9aa3c4 100%); color: #1b1640; }
+html[data-theme="high"] .podium-3 .podium-step { background: linear-gradient(180deg, #f6c79c 0%, #c27a45 100%); color: #2a1200; }
+html[data-theme="high"] .podium-step { border-radius: 4px 4px 2px 2px; }
+html[data-theme="high"] .pick-chip { background: #1a1747; border-color: var(--edge); color: var(--text); }
+html[data-theme="high"] .pick-chip.on { background: rgba(255, 201, 64, 0.2); border-color: var(--gold); }
+html[data-theme="high"] .xp-gain { color: var(--mana); }
+html[data-theme="high"] .ce-emoji { background: #1a1747; border-color: var(--edge); }
+html[data-theme="high"] .ce-emoji.selected { border-color: var(--mana); background: rgba(67, 217, 255, 0.15); box-shadow: 0 0 0 2px rgba(67, 217, 255, 0.35); }
+html[data-theme="mid"] .ce-emoji { border-color: var(--ink); }

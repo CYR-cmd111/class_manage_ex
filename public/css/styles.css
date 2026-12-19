@@ -1135,3 +1135,168 @@ html[data-grade="low"] .emotion-emoji {
 .code-pill:hover {
   background: #ffefc2;
 }
+
+/* 내 감정 직접 쓰기 */
+.custom-emotion-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.custom-emotion-row .emotion-btn {
+  flex: 0 0 auto;
+  min-width: 84px;
+  padding: 8px 12px;
+}
+.emotion-btn-add {
+  border-style: dashed;
+  background: transparent;
+}
+.ce-emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(10, 1fr);
+  gap: 6px;
+}
+.ce-emoji {
+  font-size: 1.45rem;
+  line-height: 1;
+  padding: 7px 0;
+  border-radius: 10px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  cursor: pointer;
+}
+.ce-emoji.selected {
+  border-color: var(--lavender-dark);
+  background: var(--lavender-soft);
+  box-shadow: 0 0 0 2px var(--lavender);
+}
+@media (max-width: 520px) {
+  .ce-emoji-grid { grid-template-columns: repeat(5, 1fr); }
+}
+
+/* ---------- v1.3 공통 작은 도구 ---------- */
+.mb-1 { margin-bottom: 6px; }
+.xp-gain { color: var(--lavender-dark); }
+
+/* 나의 STATUS */
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+.status-tile {
+  background: var(--surface-soft);
+  border: 2px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  min-width: 0;
+}
+.status-tile-icon { font-size: 1.3rem; line-height: 1; }
+.status-tile-label { font-size: 0.78rem; font-weight: 800; color: var(--text-muted); margin-top: 4px; }
+.status-tile-value { font-size: 1.45rem; font-weight: 900; line-height: 1.2; }
+.status-tile-sub { font-size: 0.74rem; color: var(--text-soft); font-weight: 700; }
+@media (max-width: 720px) {
+  .status-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+/* 우리반 친구들 */
+.peer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: 12px;
+}
+.peer-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 14px 10px 12px;
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.peer-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-sm); }
+.peer-card:focus-visible { outline: 3px solid var(--lavender); outline-offset: 2px; }
+.peer-card.is-me { border-color: var(--butter-dark); background: var(--butter-soft); }
+.peer-me {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--butter);
+  color: #3d352e;
+}
+.peer-avatar { border-radius: 18px; overflow: hidden; }
+.peer-name { font-weight: 900; }
+.peer-title { font-size: 0.78rem; font-weight: 800; color: var(--lavender-dark); }
+
+/* 명예의 전당 */
+.fame-picks {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+.fame-pick-card {
+  text-align: center;
+  padding: 14px 12px;
+  border-radius: var(--radius-lg);
+  border: 2px solid var(--butter);
+  background: linear-gradient(180deg, var(--butter-soft) 0%, var(--surface) 100%);
+}
+.fame-pick-title { font-weight: 900; font-size: 1.05rem; margin-bottom: 10px; }
+.fame-note { margin-top: 8px; font-size: 0.85rem; color: var(--text-muted); font-weight: 700; }
+.fame-student { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.fame-student-name { font-size: 0.82rem; font-weight: 900; }
+.podium {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  align-items: end;
+  gap: 8px;
+}
+.podium-col { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.podium-people { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.podium-step {
+  width: 100%;
+  border-radius: 12px 12px 4px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: #3d352e;
+  font-weight: 900;
+}
+.podium-1 .podium-step { height: 84px; background: #ffe08a; }
+.podium-2 .podium-step { height: 64px; background: #e3e6ef; }
+.podium-3 .podium-step { height: 50px; background: #f4c9a6; }
+.podium-rank { font-size: 1.4rem; line-height: 1; }
+.podium-value { font-size: 0.8rem; }
+
+/* 선생님: 명예의 전당 학생 고르기 */
+.pick-chip-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  font-size: 0.82rem;
+  font-weight: 800;
+  cursor: pointer;
+  user-select: none;
+}
+.pick-chip input { position: absolute; opacity: 0; pointer-events: none; }
+.pick-chip.on { background: var(--butter); border-color: var(--butter-dark); }
+.pick-chip:focus-within { outline: 2px solid var(--lavender); outline-offset: 1px; }
+.podium-more { font-size: 0.74rem; font-weight: 800; color: var(--text-muted); text-align: center; line-height: 1.3; }
+.podium-tie { font-size: 0.72rem; font-weight: 900; color: var(--text-soft); }

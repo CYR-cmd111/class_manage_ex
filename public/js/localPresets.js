@@ -283,3 +283,63 @@ export function computeLevelFromXp(totalXp) {
     }
   }
 }
+
+/* ---------- 내가 직접 쓰는 감정 ----------
+   일기의 emotions 칸에는 기본 감정 id('happy')나
+   직접 쓴 감정 'custom:<이모티콘>:<감정 이름>'이 들어갑니다.
+   이모티콘을 고른 묶음(좋은/보통/힘든)이 그 감정의 성격이 되어,
+   '힘든 감정 3회 연속' 알림에도 똑같이 쓰입니다. */
+export const CUSTOM_EMOTION_EMOJIS = {
+  positive: ['😄', '🥰', '😎', '🤩', '😆', '🤗', '😇', '🥹', '💪', '✨'],
+  neutral: ['🙂', '😐', '🫤', '😶', '🤨', '😮', '🥱', '🤔', '😵‍💫', '🫠'],
+  negative: ['😢', '😭', '😤', '😣', '😖', '😞', '😟', '😳', '🥺', '💔'],
+};
+export const CUSTOM_EMOTION_COLORS = { positive: '#FFF0B8', neutral: '#E6E8F2', negative: '#D7E3F4' };
+export const CUSTOM_EMOTION_MAX_LABEL = 8;
+
+function customEmotionPolarity(emoji) {
+  for (const [polarity, list] of Object.entries(CUSTOM_EMOTION_EMOJIS)) if (list.includes(emoji)) return polarity;
+  return null;
+}
+
+export function makeCustomEmotion(emoji, label) {
+  const clean = String(label || '').replace(/[:\n\r\t<>]/g, '').trim().slice(0, CUSTOM_EMOTION_MAX_LABEL);
+  if (!clean || !customEmotionPolarity(emoji)) return null;
+  return `custom:${emoji}:${clean}`;
+}
+
+/** 감정 id 하나를 화면에 쓸 정보로 바꿉니다. 모르는 id도 깨지지 않게 돌려줍니다. */
+export function resolveEmotion(token, preset) {
+  const found = preset?.emotions?.find((e) => e.id === token);
+  if (found) return found;
+  const all = Object.values(GRADE_PRESETS).flatMap((p) => p.emotions);
+  const other = all.find((e) => e.id === token);
+  if (other) return other;
+  if (typeof token === 'string' && token.startsWith('custom:')) {
+    const [, emoji, ...rest] = token.split(':');
+    const polarity = customEmotionPolarity(emoji) || 'neutral';
+    return { id: token, label: rest.join(':'), emoji, polarity, color: CUSTOM_EMOTION_COLORS[polarity], custom: true };
+  }
+  return { id: String(token), label: String(token), emoji: '🙂', polarity: 'neutral', color: '#E6E8F2' };
+}
+
+export function isNegativeEmotion(token, preset) {
+  return resolveEmotion(token, preset).polarity === 'negative';
+}
+
+/** 학생이 보낸 감정 목록을 검사해 저장할 수 있는 것만 남깁니다(최대 3개). */
+export function normalizeDiaryEmotions(list, preset) {
+  const ids = new Set(Object.values(GRADE_PRESETS).flatMap((p) => p.emotions.map((e) => e.id)));
+  const out = [];
+  for (const raw of Array.isArray(list) ? list : []) {
+    let token = null;
+    if (typeof raw === 'string' && ids.has(raw)) token = raw;
+    else if (typeof raw === 'string' && raw.startsWith('custom:')) {
+      const [, emoji, ...rest] = raw.split(':');
+      token = makeCustomEmotion(emoji, rest.join(':'));
+    } else if (raw && typeof raw === 'object') token = makeCustomEmotion(raw.emoji, raw.label);
+    if (token && !out.includes(token)) out.push(token);
+    if (out.length >= 3) break;
+  }
+  return out;
+}

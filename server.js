@@ -11,6 +11,9 @@ const {
   EMPATHY_STICKERS,
   STARTER_SHOP_ITEMS,
   TITLES,
+  normalizeDiaryEmotions,
+  isNegativeEmotion,
+  resolveEmotion,
 } = require('./lib/presets');
 const {
   Store,
@@ -23,6 +26,7 @@ const {
   slugifyCode,
 } = require('./lib/store');
 const adv = require('./public/js/advancedFeatures.js');
+const cf = require('./public/js/classFeatures.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -223,6 +227,15 @@ function createStudentRecord(classroomId, num, name, pin, idxHint = 0) {
     createdAt: new Date().toISOString(),
   };
 }
+
+// 엑셀 명단 올리기(classFeatures.js)가 학생을 만들고 비밀번호를 바꿀 때 쓰는 도구
+const importCtx = {
+  genId,
+  createStudent: (...args) => createStudentRecord(...args),
+  setPin: (student, pin) => {
+    student.passwordHash = hashSecret(pin);
+  },
+};
 
 function parseBulkRosterText(text) {
   const lines = String(text || '')
@@ -719,6 +732,7 @@ async function handleApi(req, res, urlObj) {
         store.db.transfers.filter((t) => t.classroomId === classroom.id)
       ).slice(0, 80),
       seasons: adv.seasonSummaries(store.db, classroom.id),
+      hallOfFame: cf.buildHallOfFame(store.db, classroom, (s) => store.sanitizeStudent(s)),
       lanIp: getLocalLanIp(),
       port: PORT,
     });
@@ -1217,6 +1231,44 @@ async function handleApi(req, res, urlObj) {
   }
 
   // --- Phase 3: 송금 승인 · 학부모 리포트 · 시즌 마무리 ---
+  // --- v1.3: 엑셀 명단 올리기 · 명예의 전당 (규칙은 classFeatures.js) ---
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/roster-template$/);
+  if (method === 'GET' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    return sendJson(res, 200, cf.rosterTemplateRows(store.db, classroom));
+  }
+
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/import$/);
+  if (method === 'POST' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const body = await readBody(req);
+    if (body.dryRun) return sendJson(res, 200, { plan: cf.planRosterImport(store.db, classroom, body) });
+    const result = cf.applyRosterImport(store.db, importCtx, classroom, body);
+    store.save();
+    broadcast(classroom.id, 'students_updated');
+    broadcast(classroom.id, 'roles_updated');
+    return sendJson(res, 200, { result });
+  }
+
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/hall-of-fame$/);
+  if (method === 'PATCH' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const body = await readBody(req);
+    cf.applyHallOfFame(store.db, classroom, body, genId);
+    store.save();
+    broadcast(classroom.id, 'settings_updated');
+    return sendJson(res, 200, { hallOfFame: cf.buildHallOfFame(store.db, classroom, (s) => store.sanitizeStudent(s)) });
+  }
+
   match = pathname.match(/^\/api\/teacher\/transfers\/([^/]+)\/process$/);
   if (method === 'POST' && match) {
     const auth = requireTeacher(req, res);
@@ -1426,6 +1478,9 @@ async function handleApi(req, res, urlObj) {
       ).slice(0, 30),
       credit: adv.advancedSettings(classroom).enableCredit ? adv.computeCredit(store.db, classroom, student) : null,
       seasonRecords: adv.studentSeasonRecords(store.db, student.id),
+      status: cf.studentStatus(store.db, classroom, student),
+      peers: cf.classPeers(store.db, classroom, (s) => store.sanitizeStudent(s)),
+      hallOfFame: (({ settings, ...pub }) => pub)(cf.buildHallOfFame(store.db, classroom, (s) => store.sanitizeStudent(s))),
     });
   }
 
@@ -1473,8 +1528,8 @@ async function handleApi(req, res, urlObj) {
     const { student, classroom } = auth;
     const body = await readBody(req);
     const date = todayLocal(); // Students write today's diary
-    const emotions = Array.isArray(body.emotions) ? body.emotions.filter(Boolean).slice(0, 3) : [];
     const preset = GRADE_PRESETS[classroom.gradeBand] || GRADE_PRESETS.mid;
+    const emotions = normalizeDiaryEmotions(body.emotions, preset);
     const intensity = Math.max(1, Math.min(preset.intensityMax, Number(body.intensity) || 2));
     const content = String(body.content || '').trim().slice(0, 1000);
     const needHelp = Boolean(body.needHelp);
