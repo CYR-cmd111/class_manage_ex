@@ -9,6 +9,8 @@ import {
   TITLES,
   STARTER_SHOP_ITEMS,
   computeLevelFromXp,
+  availableTitles,
+  resolveTitleLabel,
 } from './localPresets.js';
 import * as adv from './advancedFeatures.js';
 
@@ -206,11 +208,16 @@ function seedLocalDb() {
 function loadDb() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return adv.ensureAdvancedTables(JSON.parse(raw));
+    if (raw) {
+      const db = adv.ensureAdvancedTables(JSON.parse(raw));
+      if (adv.seedShopSections(db, genId)) saveDb(db); // 예전 학급에 칭호샵·매점 기본 상품 채우기
+      return db;
+    }
   } catch {
     // ignore
   }
   const db = adv.ensureAdvancedTables(seedLocalDb());
+  db.classrooms.forEach((c) => (c.shopSectionsSeeded = true));
   saveDb(db);
   return db;
 }
@@ -257,11 +264,12 @@ function sanitizeStudent(db, student, includePrivate = false) {
     neededXp: lvl.neededXp,
     streakCount: student.streakCount || 0,
     selectedTitleId: student.selectedTitleId || 'villager',
-    selectedTitleLabel: (TITLES.find((t) => t.id === student.selectedTitleId) || TITLES[0]).label,
+    selectedTitleLabel: resolveTitleLabel(student),
     avatar: student.avatar,
     ownedAvatarItems: student.ownedAvatarItems || [],
+    ownedTitles: student.ownedTitles || [],
     badges: BADGES.filter((b) => b.condition({ ...student, level: lvl.level }, stats)).map((b) => ({ id: b.id, name: b.name, icon: b.icon, desc: b.desc })),
-    unlockedTitles: TITLES.filter((t) => lvl.level >= t.minLevel),
+    unlockedTitles: availableTitles(student, lvl.level),
   };
   if (includePrivate) {
     base.balance = student.balance;
@@ -845,7 +853,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
   if (method === 'POST' && m) {
     ownedCls(needTeacher(), m[1]);
     if (!String(body.name || '').trim()) fail(400, '상품 이름을 입력해 주세요.');
-    const item = { id: genId('item'), classroomId: m[1], name: String(body.name).trim(), category: ['coupon', 'privilege', 'avatar'].includes(body.category) ? body.category : 'coupon', price: Math.max(0, Number(body.price) || 50), stock: Math.max(0, Number(body.stock) || 10), icon: body.icon || '🎁', description: body.description || '', isActive: true };
+    const item = { id: genId('item'), classroomId: m[1], name: String(body.name).trim(), category: adv.normalizeShopCategory(body.category), price: Math.max(0, Number(body.price) || 50), stock: Math.max(0, Number(body.stock) || 10), icon: body.icon || '🎁', description: body.description || '', isActive: true };
     db.shopItems.push(item);
     saveDb(db);
     emitLocal('shop_updated', m[1]);
@@ -873,17 +881,13 @@ export async function handleLocalApi(path, options = {}, token = '') {
       if (item && item.stock <= 0) fail(400, '상품 재고가 부족해요.');
       addTx(db, p.classroomId, p.studentId, 'shop', -p.priceSnapshot, `상점 구매: ${p.itemName}`, t.id, p.id);
       if (item && item.stock < 99) item.stock = Math.max(0, item.stock - 1);
-      if (p.category === 'avatar' && p.avatarItemId) {
-        if (!stu.ownedAvatarItems) stu.ownedAvatarItems = [];
-        if (!stu.ownedAvatarItems.includes(p.avatarItemId)) stu.ownedAvatarItems.push(p.avatarItemId);
-        if (p.avatarSlot) stu.avatar[p.avatarSlot] = p.avatarItemId;
-      }
+      adv.grantApprovedPurchase(stu, p); // 꾸미기는 바로 착용, 칭호는 바로 달기
       p.status = 'approved';
     } else if (body.action === 'reject') {
       if (p.status !== 'pending') fail(409, '이미 처리된 요청입니다.');
       p.status = 'rejected';
     } else if (body.action === 'mark_used') {
-      if (p.status !== 'approved') fail(409, '승인된 쿠폰만 사용 완료 처리할 수 있어요.');
+      if (p.status !== 'approved') fail(409, '승인된 쿠폰·매점 물건만 완료 처리할 수 있어요.');
       p.status = 'used';
     } else fail(400, '올바르지 않은 처리 명령입니다.');
     p.processedAt = new Date().toISOString();
@@ -1045,10 +1049,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
     const { student, classroom } = needStudent();
     const item = db.shopItems.find((i) => i.id === body.itemId && i.classroomId === classroom.id && i.isActive);
     if (!item) fail(404, '상품을 찾을 수 없어요.');
-    if (item.category === 'avatar' && item.avatarItemId && (student.ownedAvatarItems || []).includes(item.avatarItemId)) fail(409, '이미 가지고 있는 꾸미기 아이템이에요!');
-    if (item.stock <= 0) fail(400, '품절된 상품이에요.');
-    if (student.balance < item.price) fail(400, `위드가 부족해요! (필요: ${item.price} 위드)`);
-    if (item.category === 'avatar' && db.purchases.some((x) => x.studentId === student.id && x.itemId === item.id && x.status === 'pending')) fail(409, '이미 선생님 승인을 기다리고 있는 아이템이에요!');
+    adv.checkPurchaseAllowed(db, student, item);
     const p = { id: genId('pur'), classroomId: classroom.id, studentId: student.id, itemId: item.id, itemName: item.name, category: item.category, icon: item.icon, priceSnapshot: item.price, status: 'pending', avatarSlot: item.avatarSlot || null, avatarItemId: item.avatarItemId || null, createdAt: new Date().toISOString(), processedAt: null };
     db.purchases.push(p);
     saveDb(db);
@@ -1062,6 +1063,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
     const p = db.purchases.find((x) => x.id === m[1] && x.studentId === student.id);
     if (!p) fail(404, '구매 내역을 찾을 수 없어요.');
     if (p.status !== 'approved') fail(400, '사용할 수 있는 상태가 아니에요.');
+    if (!['coupon', 'privilege'].includes(p.category)) fail(400, p.category === 'snack' ? '매점 물건은 선생님이 건네주면 끝나요.' : '쿠폰만 사용할 수 있어요.');
     p.status = 'used';
     p.processedAt = new Date().toISOString();
     saveDb(db);
@@ -1077,7 +1079,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
     if (body.hat !== undefined && (body.hat === null || owned.has(body.hat))) student.avatar.hat = body.hat;
     if (body.pet !== undefined && (body.pet === null || owned.has(body.pet))) student.avatar.pet = body.pet;
     if (body.bg !== undefined && (body.bg === 'cream' || owned.has(body.bg))) student.avatar.bg = body.bg;
-    if (body.selectedTitleId && TITLES.some((x) => x.id === body.selectedTitleId && computeLevelFromXp(student.xp).level >= x.minLevel)) {
+    if (body.selectedTitleId && adv.canSelectTitle(student, body.selectedTitleId, computeLevelFromXp(student.xp).level, TITLES)) {
       student.selectedTitleId = body.selectedTitleId;
     }
     saveDb(db);

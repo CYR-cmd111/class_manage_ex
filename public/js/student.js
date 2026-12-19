@@ -3,12 +3,13 @@
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents } from './api.js';
 import { renderAvatarSvg, renderVillageTree, renderWithCoin, SPECIES_OPTIONS, COLOR_OPTIONS } from './avatars.js';
 import { showToast, openModal, closeModal, showLevelUpModal, setGradeBandTheme, txTypeLabel } from './components.js';
+import { SHOP_SECTIONS, shopTitleId } from './localPresets.js';
 
 let sState = {
   presets: null,
   home: null,
   tab: 'home', // home | wallet | shop | calendar | growth
-  shopFilter: 'all',
+  shopFilter: 'title', // 칭호샵 | 쿠폰샵 | 매점 | 꾸미기 가게 (SHOP_SECTIONS의 id)
   selectedEmotions: [],
   intensity: 2,
   diaryContent: '',
@@ -459,39 +460,53 @@ function renderTransferAndCredit() {
 function renderShop(preset, terms) {
   const { student, shopItems, purchases } = sState.home;
   const owned = new Set(student.ownedAvatarItems || []);
-  let items = shopItems;
-  if (sState.shopFilter === 'coupon') items = items.filter((i) => i.category !== 'avatar');
-  if (sState.shopFilter === 'avatar') items = items.filter((i) => i.category === 'avatar');
+  const ownedTitles = new Set((student.ownedTitles || []).map((t) => t.id));
+  const section = SHOP_SECTIONS.find((x) => x.id === sState.shopFilter) || SHOP_SECTIONS[0];
+  const items = shopItems.filter((i) => section.categories.includes(i.category));
+  const pendingIds = new Set(purchases.filter((p) => p.status === 'pending').map((p) => p.itemId));
 
   return `
-    <div class="flex-between mb-3">
+    <div class="flex-between mb-2">
       <div class="flex-wrap">
-        <button class="btn btn-sm ${sState.shopFilter === 'all' ? 'btn-butter' : 'btn-ghost'}" data-shop-filter="all">전체</button>
-        <button class="btn btn-sm ${sState.shopFilter === 'coupon' ? 'btn-butter' : 'btn-ghost'}" data-shop-filter="coupon">🎟️ 쿠폰·특별권</button>
-        <button class="btn btn-sm ${sState.shopFilter === 'avatar' ? 'btn-butter' : 'btn-ghost'}" data-shop-filter="avatar">👒 아바타 꾸미기</button>
+        ${SHOP_SECTIONS.map(
+          (sec) => `<button class="btn btn-sm ${sec.id === section.id ? 'btn-butter' : 'btn-ghost'}" data-shop-filter="${sec.id}">${sec.icon} ${esc(sec.label)}</button>`
+        ).join('')}
       </div>
       <span class="pill pill-butter">${renderWithCoin(18)} 쓸 수 있는 위드: ${formatNum(student.balance)}</span>
     </div>
+    <p class="small text-muted" style="margin:0 0 14px;">${section.icon} ${esc(section.desc)}</p>
 
     <div class="shop-grid mb-3">
+      ${items.length ? '' : '<p class="text-muted small">아직 이 가게에 상품이 없어요.</p>'}
       ${items
         .map((i) => {
-          const isOwned = i.category === 'avatar' && i.avatarItemId && owned.has(i.avatarItemId);
+          const isOwned =
+            (i.category === 'avatar' && i.avatarItemId && owned.has(i.avatarItemId)) ||
+            (i.category === 'title' && ownedTitles.has(shopTitleId(i.id)));
+          const isWaiting = (i.category === 'avatar' || i.category === 'title') && pendingIds.has(i.id);
           const cantAfford = student.balance < i.price;
+          const soldOut = i.stock <= 0;
           return `
           <div class="shop-card">
             <div class="flex-between">
               <div class="shop-icon">${esc(i.icon)}</div>
-              <span class="pill ${i.category === 'avatar' ? 'pill-lavender' : 'pill-peach'}">${i.category === 'avatar' ? '꾸미기' : '보상'}</span>
+              ${i.category === 'snack' ? `<span class="pill ${soldOut ? 'pill-rose' : 'pill-peach'}">${soldOut ? '다 떨어짐' : `남은 개수 ${i.stock}`}</span>` : ''}
+              ${i.category === 'privilege' ? '<span class="pill pill-butter">특별권</span>' : ''}
             </div>
-            <div class="font-bold">${esc(i.name)}</div>
+            ${
+              i.category === 'title'
+                ? `<div><span class="pill pill-peach" style="font-size:0.95rem;">${esc(i.name)}</span></div>`
+                : `<div class="font-bold">${esc(i.name)}</div>`
+            }
             <div class="small text-muted" style="flex:1;">${esc(i.description)}</div>
             <div class="flex-between mt-1">
               <span class="font-bold" style="color:var(--butter-dark);">${formatNum(i.price)} 위드</span>
               ${
                 isOwned
                   ? `<span class="pill pill-mint">가지고 있어요</span>`
-                  : `<button class="btn btn-primary btn-sm" data-buy-item="${esc(i.id)}" ${cantAfford || i.stock <= 0 ? 'disabled' : ''}>${i.stock <= 0 ? '품절' : '구매 신청'}</button>`
+                  : isWaiting
+                  ? `<span class="pill pill-butter">승인 대기</span>`
+                  : `<button class="btn btn-primary btn-sm" data-buy-item="${esc(i.id)}" ${cantAfford || soldOut ? 'disabled' : ''}>${soldOut ? '품절' : '구매 신청'}</button>`
               }
             </div>
           </div>
@@ -511,9 +526,9 @@ function renderShop(preset, terms) {
                   p.status === 'pending'
                     ? '<span class="pill pill-butter">승인 대기</span>'
                     : p.status === 'approved'
-                    ? '<span class="pill pill-mint">승인됨</span>'
+                    ? `<span class="pill pill-mint">${p.category === 'snack' ? '승인됨 · 선생님께 받기' : '승인됨'}</span>`
                     : p.status === 'used'
-                    ? '<span class="pill">사용 완료</span>'
+                    ? `<span class="pill">${p.category === 'snack' ? '받았어요' : '사용 완료'}</span>`
                     : '<span class="pill pill-rose">반려됨</span>';
                 return `
                 <div class="list-row">
@@ -524,7 +539,7 @@ function renderShop(preset, terms) {
                       <div class="small text-muted">${formatNum(p.priceSnapshot)} 위드 · ${formatDateTime(p.createdAt)}</div>
                     </div>
                   </div>
-                  ${p.status === 'approved' && p.category !== 'avatar' ? `<button class="btn btn-mint btn-sm" data-use-coupon="${esc(p.id)}">쿠폰 사용하기</button>` : ''}
+                  ${p.status === 'approved' && ['coupon', 'privilege'].includes(p.category) ? `<button class="btn btn-mint btn-sm" data-use-coupon="${esc(p.id)}">쿠폰 사용하기</button>` : ''}
                 </div>
               `;
               })
@@ -656,14 +671,29 @@ function renderGrowth(preset) {
       <div class="stack">
         <div class="card card-mint">
           <h3 style="margin:0 0 10px;">🏷️ 내 칭호 선택</h3>
+          <div class="small font-bold text-muted mb-2">⬆️ 레벨로 연 칭호</div>
           <div class="flex-wrap">
             ${student.unlockedTitles
+              .filter((t) => t.source !== 'shop')
               .map(
                 (t) => `<button type="button" class="btn btn-sm ${student.selectedTitleId === t.id ? 'btn-mint' : 'btn-ghost'}" data-av-title="${esc(t.id)}">${esc(t.label)}</button>`
               )
               .join('')}
           </div>
-          <p class="small text-muted mt-2" style="margin-bottom:0;">레벨이 오르면 새 칭호가 열려요! (돈을 써도 레벨은 떨어지지 않아요.)</p>
+          <div class="small font-bold text-muted mb-2 mt-3">🏷️ 칭호샵에서 산 칭호</div>
+          <div class="flex-wrap">
+            ${
+              student.unlockedTitles.some((t) => t.source === 'shop')
+                ? student.unlockedTitles
+                    .filter((t) => t.source === 'shop')
+                    .map(
+                      (t) => `<button type="button" class="btn btn-sm ${student.selectedTitleId === t.id ? 'btn-mint' : 'btn-ghost'}" data-av-title="${esc(t.id)}">${esc(t.icon || '🏷️')} ${esc(t.label)}</button>`
+                    )
+                    .join('')
+                : `<button type="button" class="btn btn-sm btn-ghost" data-quick-tab="shop" data-go-title-shop="1">칭호샵 구경하기 →</button>`
+            }
+          </div>
+          <p class="small text-muted mt-2" style="margin-bottom:0;">레벨이 오르면 새 칭호가 열리고, 칭호샵에서 위드로 특별한 칭호를 살 수도 있어요. (위드를 써도 레벨은 떨어지지 않아요.)</p>
         </div>
 
         <div class="card">
@@ -727,6 +757,7 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
   // Quick tab buttons
   container.querySelectorAll('[data-quick-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (btn.hasAttribute('data-go-title-shop')) sState.shopFilter = 'title';
       sState.tab = btn.getAttribute('data-quick-tab');
       repaint();
     });

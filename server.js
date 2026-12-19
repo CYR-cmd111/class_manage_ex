@@ -29,6 +29,7 @@ const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const store = new Store();
 adv.ensureAdvancedTables(store.db);
+if (adv.seedShopSections(store.db, genId)) store.save(); // 예전 학급에 칭호샵·매점 기본 상품 채우기
 // Phase 3 공통 규칙(advancedFeatures.js)이 위드 거래를 기록할 때 쓰는 도구
 const advCtx = {
   genId,
@@ -1085,7 +1086,7 @@ async function handleApi(req, res, urlObj) {
       id: genId('item'),
       classroomId: classroom.id,
       name,
-      category: ['coupon', 'privilege', 'avatar'].includes(body.category) ? body.category : 'coupon',
+      category: adv.normalizeShopCategory(body.category),
       price: Math.max(0, Number(body.price) || 50),
       stock: Math.max(0, Number(body.stock) || 10),
       icon: String(body.icon || '🎁'),
@@ -1163,16 +1164,7 @@ async function handleApi(req, res, urlObj) {
         purchase.id
       );
       if (item && item.stock < 99) item.stock = Math.max(0, item.stock - 1);
-      if (purchase.category === 'avatar' && purchase.avatarItemId && student) {
-        if (!student.ownedAvatarItems) student.ownedAvatarItems = [];
-        if (!student.ownedAvatarItems.includes(purchase.avatarItemId)) {
-          student.ownedAvatarItems.push(purchase.avatarItemId);
-        }
-        // Auto-equip newly bought avatar item!
-        if (purchase.avatarSlot && student.avatar) {
-          student.avatar[purchase.avatarSlot] = purchase.avatarItemId;
-        }
-      }
+      adv.grantApprovedPurchase(student, purchase); // 꾸미기는 바로 착용, 칭호는 바로 달기
       purchase.status = 'approved';
       purchase.processedAt = new Date().toISOString();
     } else if (action === 'reject') {
@@ -1180,7 +1172,7 @@ async function handleApi(req, res, urlObj) {
       purchase.status = 'rejected';
       purchase.processedAt = new Date().toISOString();
     } else if (action === 'mark_used') {
-      if (purchase.status !== 'approved') return sendJson(res, 409, { error: '승인된 쿠폰만 사용 완료 처리할 수 있어요.' });
+      if (purchase.status !== 'approved') return sendJson(res, 409, { error: '승인된 쿠폰·매점 물건만 완료 처리할 수 있어요.' });
       purchase.status = 'used';
       purchase.processedAt = new Date().toISOString();
     } else {
@@ -1562,21 +1554,7 @@ async function handleApi(req, res, urlObj) {
     const body = await readBody(req);
     const item = store.db.shopItems.find((i) => i.id === body.itemId && i.classroomId === classroom.id && i.isActive);
     if (!item) return sendJson(res, 404, { error: '상품을 찾을 수 없어요.' });
-    if (item.category === 'avatar' && item.avatarItemId && (student.ownedAvatarItems || []).includes(item.avatarItemId)) {
-      return sendJson(res, 409, { error: '이미 가지고 있는 꾸미기 아이템이에요!' });
-    }
-    if (item.stock <= 0) {
-      return sendJson(res, 400, { error: '품절된 상품이에요.' });
-    }
-    if (student.balance < item.price) {
-      return sendJson(res, 400, { error: `위드가 부족해요! (필요: ${item.price} 위드)` });
-    }
-    const pendingSame = store.db.purchases.find(
-      (p) => p.studentId === student.id && p.itemId === item.id && p.status === 'pending' && item.category === 'avatar'
-    );
-    if (pendingSame) {
-      return sendJson(res, 409, { error: '이미 선생님 승인을 기다리고 있는 아이템이에요!' });
-    }
+    adv.checkPurchaseAllowed(store.db, student, item);
     const purchase = {
       id: genId('pur'),
       classroomId: classroom.id,
@@ -1605,6 +1583,9 @@ async function handleApi(req, res, urlObj) {
     const purchase = store.db.purchases.find((p) => p.id === match[1] && p.studentId === auth.student.id);
     if (!purchase) return sendJson(res, 404, { error: '구매 내역을 찾을 수 없어요.' });
     if (purchase.status !== 'approved') return sendJson(res, 400, { error: '사용할 수 있는 상태가 아니에요.' });
+    if (!['coupon', 'privilege'].includes(purchase.category)) {
+      return sendJson(res, 400, { error: purchase.category === 'snack' ? '매점 물건은 선생님이 건네주면 끝나요.' : '쿠폰만 사용할 수 있어요.' });
+    }
     purchase.status = 'used';
     purchase.processedAt = new Date().toISOString();
     store.save();
@@ -1634,8 +1615,8 @@ async function handleApi(req, res, urlObj) {
       if (body.bg === 'cream' || owned.has(body.bg)) student.avatar.bg = body.bg;
     }
     if (body.selectedTitleId !== undefined) {
-      const t = TITLES.find((x) => x.id === body.selectedTitleId && student.level >= x.minLevel);
-      if (t) student.selectedTitleId = t.id;
+      const level = store.sanitizeStudent(student).level;
+      if (adv.canSelectTitle(student, body.selectedTitleId, level, TITLES)) student.selectedTitleId = body.selectedTitleId;
     }
     store.save();
     broadcast(auth.classroom.id, 'students_updated');

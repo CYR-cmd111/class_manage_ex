@@ -62,6 +62,43 @@ export async function runScenario(call, label) {
   ok(r.s === 409, '같은 구매 두 번 승인 방지', r.s);
   ok((await call('GET', '/api/student/home', null, S1)).j.student.balance === balAfter1, '두 번째 승인에 위드가 또 빠지지 않음');
 
+  // --- 가게 4곳: 칭호샵 · 쿠폰샵 · 매점 · 꾸미기 ---
+  home = (await call('GET', '/api/student/home', null, S1)).j;
+  const cats = new Set(home.shopItems.map((i) => i.category));
+  ok(['title', 'coupon', 'snack', 'avatar'].every((c) => cats.has(c)), '가게 4곳 모두 상품 있음', [...cats].join(','));
+  await call('POST', `/api/teacher/classrooms/${cid}/manual-reward`, { studentIds: [st[0].id], moneyAmount: 500, reason: '가게 시험용' }, T);
+  const titleItem = home.shopItems.find((i) => i.category === 'title');
+  r = await call('POST', '/api/student/purchases', { itemId: titleItem.id }, S1);
+  ok(r.s === 200 || r.s === 201, '칭호 구매 신청', r.s);
+  r = await call('POST', '/api/student/purchases', { itemId: titleItem.id }, S1);
+  ok(r.s === 409, '같은 칭호 승인 대기 중 중복 신청 방지', r.s);
+  const tp = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.purchases.find((p) => p.itemId === titleItem.id && p.status === 'pending');
+  await call('POST', `/api/teacher/purchases/${tp.id}/process`, { action: 'approve' }, T);
+  home = (await call('GET', '/api/student/home', null, S1)).j;
+  ok(home.student.selectedTitleLabel === titleItem.name, '칭호 승인 → 바로 달림', home.student.selectedTitleLabel);
+  ok(home.student.unlockedTitles.some((t) => t.source === 'shop'), '산 칭호가 칭호 목록에 보임');
+  r = await call('POST', '/api/student/purchases', { itemId: titleItem.id }, S1);
+  ok(r.s === 409, '이미 가진 칭호 재구매 방지', r.s);
+  await call('POST', '/api/student/avatar', { selectedTitleId: 'villager' }, S1);
+  r = await call('POST', '/api/student/avatar', { selectedTitleId: `shop:${titleItem.id}` }, S1);
+  ok(r.j.student.selectedTitleLabel === titleItem.name, '산 칭호를 다시 골라 달기');
+  r = await call('POST', '/api/student/avatar', { selectedTitleId: 'hero' }, S1);
+  ok(r.j.student.selectedTitleId !== 'hero', '레벨 안 된 칭호는 못 고름');
+  const snack = home.shopItems.find((i) => i.category === 'snack');
+  r = await call('POST', '/api/student/purchases', { itemId: snack.id }, S1);
+  const sp = r.j.purchase.id;
+  await call('POST', `/api/teacher/purchases/${sp}/process`, { action: 'approve' }, T);
+  home = (await call('GET', '/api/student/home', null, S1)).j;
+  ok(home.shopItems.find((i) => i.id === snack.id).stock === snack.stock - 1, '매점 승인 → 재고 1 감소');
+  r = await call('POST', `/api/student/purchases/${sp}/use`, {}, S1);
+  ok(r.s === 400, '학생은 매점 물건을 직접 사용 처리 못 함', r.s);
+  r = await call('POST', `/api/teacher/purchases/${sp}/process`, { action: 'mark_used' }, T);
+  ok(r.s === 200 && r.j.purchase.status === 'used', '선생님 매점 전달 완료', r.s);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { name: '웃음 전도사', category: 'title', price: 90, stock: 99, icon: '😄' }, T);
+  ok((r.s === 200 || r.s === 201) && r.j.item.category === 'title', '선생님 칭호 상품 추가', r.s);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { name: '이상한 종류', category: 'hack' }, T);
+  ok(r.j.item?.category === 'coupon', '알 수 없는 종류는 쿠폰으로', r.j.item?.category);
+
   // --- 권한 ---
   r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, S1);
   ok(r.s === 401 || r.s === 403, '학생은 교사 화면 접근 불가', r.s);

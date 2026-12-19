@@ -213,7 +213,58 @@ export const STARTER_SHOP_ITEMS = [
   { name: '별빛 토끼 펫', category: 'avatar', price: 160, stock: 99, icon: '🐰', description: '통통 튀는 귀여운 토끼 친구', avatarSlot: 'pet', avatarItemId: 'bunny' },
   { name: '노을 언덕 배경', category: 'avatar', price: 110, stock: 99, icon: '🌅', description: '따뜻한 복숭아빛 마을 배경', avatarSlot: 'bg', avatarItemId: 'sunset' },
   { name: '민트 숲 배경', category: 'avatar', price: 110, stock: 99, icon: '🌿', description: '상쾌한 연두빛 숲속 마을 배경', avatarSlot: 'bg', avatarItemId: 'mint' },
+  // 칭호샵: 상품 이름이 곧 칭호가 돼요
+  { name: '무지개 친구', category: 'title', price: 80, stock: 99, icon: '🌈', description: '누구와도 사이좋게 지내는 친구에게 어울려요.' },
+  { name: '책벌레 박사', category: 'title', price: 120, stock: 99, icon: '📚', description: '책을 사랑하는 마음을 칭호로 뽐내요.' },
+  { name: '번개 해결사', category: 'title', price: 150, stock: 99, icon: '⚡', description: '척척 문제를 해결하는 해결사!' },
+  { name: '전설의 유니콘', category: 'title', price: 300, stock: 99, icon: '🦄', description: '아무나 가질 수 없는 반짝이는 칭호' },
+  // 매점: 선생님이 직접 건네주는 실물 (재고가 줄어요)
+  { name: '젤리 1봉지', category: 'snack', price: 30, stock: 20, icon: '🍬', description: '쉬는 시간에 받아 가요.' },
+  { name: '막대사탕', category: 'snack', price: 20, stock: 30, icon: '🍭', description: '달콤한 막대사탕 1개' },
+  { name: '예쁜 연필', category: 'snack', price: 40, stock: 15, icon: '✏️', description: '그림이 그려진 연필 1자루' },
+  { name: '캐릭터 지우개', category: 'snack', price: 30, stock: 15, icon: '🧽', description: '귀여운 캐릭터 지우개 1개' },
+  { name: '칭찬 스티커', category: 'snack', price: 15, stock: 40, icon: '⭐', description: '반짝이 스티커 1장' },
 ];
+
+// 위드를 쓸 수 있는 가게 4곳 (학생·선생님 화면의 가게 구분)
+export const SHOP_SECTIONS = [
+  { id: 'title', label: '칭호샵', icon: '🏷️', categories: ['title'], desc: '위드로 특별한 칭호를 사서 내 이름 위에 달아요.' },
+  { id: 'coupon', label: '쿠폰샵', icon: '🎟️', categories: ['coupon', 'privilege'], desc: '자유시간·자리 선택처럼 우리 반에서 쓰는 쿠폰과 특별권' },
+  { id: 'snack', label: '매점', icon: '🍬', categories: ['snack'], desc: '간식·학용품을 사면 선생님이 직접 건네줘요.' },
+  { id: 'avatar', label: '꾸미기 가게', icon: '👒', categories: ['avatar'], desc: '아바타 모자·펫·배경' },
+];
+
+export const SHOP_CATEGORIES = ['title', 'coupon', 'privilege', 'snack', 'avatar'];
+
+export const SHOP_CATEGORY_LABELS = {
+  title: '칭호',
+  coupon: '쿠폰',
+  privilege: '특별권',
+  snack: '매점',
+  avatar: '꾸미기',
+};
+
+export function shopSectionOf(category) {
+  return SHOP_SECTIONS.find((s) => s.categories.includes(category)) || SHOP_SECTIONS[1];
+}
+
+// 칭호샵에서 산 칭호의 id (상품 id에서 만들어요)
+export function shopTitleId(itemId) {
+  return `shop:${itemId}`;
+}
+
+// 학생이 고를 수 있는 칭호 = 레벨로 열린 칭호 + 칭호샵에서 산 칭호
+export function availableTitles(student, level) {
+  const byLevel = TITLES.filter((t) => level >= t.minLevel).map((t) => ({ ...t, source: 'level' }));
+  const bought = (student.ownedTitles || []).map((t) => ({ id: t.id, label: t.label, icon: t.icon || '🏷️', source: 'shop' }));
+  return [...byLevel, ...bought];
+}
+
+export function resolveTitleLabel(student) {
+  const bought = (student.ownedTitles || []).find((t) => t.id === student.selectedTitleId);
+  if (bought) return bought.label;
+  return (TITLES.find((t) => t.id === student.selectedTitleId) || TITLES[0]).label;
+}
 
 export function xpNeededForLevel(level) {
   return 50 + (Math.max(1, level) - 1) * 20;

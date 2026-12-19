@@ -4,7 +4,16 @@
 //
 // ctx = { genId(prefix), addTx(classroomId, studentId, type, amount, reason, createdBy, relatedId) }
 
-import { GRADE_PRESETS, SEL_TAGS, BADGES, TITLES, computeLevelFromXp } from './localPresets.js';
+import {
+  GRADE_PRESETS,
+  SEL_TAGS,
+  BADGES,
+  STARTER_SHOP_ITEMS,
+  SHOP_CATEGORIES,
+  computeLevelFromXp,
+  resolveTitleLabel,
+  shopTitleId,
+} from './localPresets.js';
 
 // ---------- 공통 도우미 ----------
 
@@ -96,7 +105,70 @@ function studentBadges(db, student) {
 }
 
 function titleLabel(student) {
-  return (TITLES.find((t) => t.id === student.selectedTitleId) || TITLES[0]).label;
+  return resolveTitleLabel(student);
+}
+
+// ---------- 가게 4곳 (칭호샵 · 쿠폰샵 · 매점 · 꾸미기 가게) ----------
+
+export function normalizeShopCategory(category) {
+  return SHOP_CATEGORIES.includes(category) ? category : 'coupon';
+}
+
+// 가게가 나뉘기 전에 만든 학급에도 칭호샵·매점 기본 상품을 한 번만 채워 줍니다
+export function seedShopSections(db, genId) {
+  let changed = false;
+  for (const cls of db.classrooms) {
+    if (cls.shopSectionsSeeded) continue;
+    for (const cat of ['title', 'snack']) {
+      const has = db.shopItems.some((i) => i.classroomId === cls.id && i.category === cat);
+      if (has) continue;
+      STARTER_SHOP_ITEMS.filter((i) => i.category === cat).forEach((item) => {
+        db.shopItems.push({ id: genId('item'), classroomId: cls.id, ...item, isActive: true });
+      });
+    }
+    cls.shopSectionsSeeded = true;
+    changed = true;
+  }
+  return changed;
+}
+
+// 구매 신청 전에 확인: 이미 가진 칭호·꾸미기는 다시 못 사고, 같은 것을 두 번 신청하지 않아요
+export function checkPurchaseAllowed(db, student, item) {
+  if (item.category === 'avatar' && item.avatarItemId && (student.ownedAvatarItems || []).includes(item.avatarItemId)) {
+    advFail(409, '이미 가지고 있는 꾸미기 아이템이에요!');
+  }
+  if (item.category === 'title' && (student.ownedTitles || []).some((t) => t.id === shopTitleId(item.id))) {
+    advFail(409, '이미 가지고 있는 칭호예요!');
+  }
+  if (item.stock <= 0) advFail(400, item.category === 'snack' ? '매점 물건이 다 떨어졌어요.' : '품절된 상품이에요.');
+  if ((student.balance || 0) < item.price) advFail(400, `위드가 부족해요! (필요: ${item.price} 위드)`);
+  const onePerStudent = item.category === 'avatar' || item.category === 'title';
+  if (onePerStudent && db.purchases.some((p) => p.studentId === student.id && p.itemId === item.id && p.status === 'pending')) {
+    advFail(409, '이미 선생님 승인을 기다리고 있어요!');
+  }
+}
+
+// 승인된 구매를 학생에게 반영: 꾸미기는 바로 착용, 칭호는 바로 달아 줘요
+export function grantApprovedPurchase(student, purchase) {
+  if (purchase.category === 'avatar' && purchase.avatarItemId) {
+    if (!student.ownedAvatarItems) student.ownedAvatarItems = [];
+    if (!student.ownedAvatarItems.includes(purchase.avatarItemId)) student.ownedAvatarItems.push(purchase.avatarItemId);
+    if (purchase.avatarSlot && student.avatar) student.avatar[purchase.avatarSlot] = purchase.avatarItemId;
+  }
+  if (purchase.category === 'title') {
+    const id = shopTitleId(purchase.itemId);
+    if (!student.ownedTitles) student.ownedTitles = [];
+    if (!student.ownedTitles.some((t) => t.id === id)) {
+      student.ownedTitles.push({ id, label: purchase.itemName, icon: purchase.icon || '🏷️' });
+    }
+    student.selectedTitleId = id;
+  }
+}
+
+// 칭호샵 칭호는 학생이 가지고 있으면 언제든 고를 수 있어요
+export function canSelectTitle(student, titleId, level, TITLES) {
+  if ((student.ownedTitles || []).some((t) => t.id === titleId)) return true;
+  return TITLES.some((t) => t.id === titleId && level >= t.minLevel);
 }
 
 // 저축 입금이 예전 버전에서는 'fine'으로 기록되어 있어, 진짜 벌금만 골라냅니다.
@@ -488,7 +560,7 @@ export function closeSeason(db, ctx, cls, opts, actorId) {
     students.forEach((s) => {
       s.xp = 0;
       s.level = 1;
-      s.selectedTitleId = 'villager';
+      if (!(s.ownedTitles || []).some((t) => t.id === s.selectedTitleId)) s.selectedTitleId = 'villager';
     });
   }
 

@@ -3,6 +3,7 @@
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents, triggerExportDownload } from './api.js';
 import { renderAvatarSvg, renderVillageTree, renderWithCoin } from './avatars.js';
 import { showToast, openModal, closeModal, copyText, setGradeBandTheme, txTypeLabel } from './components.js';
+import { SHOP_SECTIONS, SHOP_CATEGORY_LABELS, shopSectionOf } from './localPresets.js';
 
 let tState = {
   teacher: null,
@@ -12,6 +13,7 @@ let tState = {
   dashboard: null,
   tab: 'home', // home | students | economy | diaries | settings
   econSub: 'roles', // roles | settle | reward | shop | transfer
+  shopSection: 'title', // title | coupon | snack | avatar
   diaryFilterDate: '',
   diaryFilterStudent: '',
   checkDraft: {}, // studentId -> 'done'|'missed'|'absent'
@@ -496,7 +498,7 @@ function renderEconomyTab(dash, preset) {
     { id: 'roles', label: '🧹 1인 1역 & 체크' },
     { id: 'settle', label: '💸 급여 정산' },
     { id: 'reward', label: '🎁 수시 위드·XP / 통장로그' },
-    { id: 'shop', label: `🛍️ 상점 & 은행 ${dash.summary.pendingPurchases ? `(${dash.summary.pendingPurchases})` : ''}` },
+    { id: 'shop', label: `🛍️ 가게 & 은행 ${dash.summary.pendingPurchases ? `(${dash.summary.pendingPurchases})` : ''}` },
   ];
   const pendingTransfers = (dash.transfers || []).filter((t) => t.status === 'pending').length;
   if (dash.advanced?.enableTransfer || (dash.transfers || []).length) {
@@ -731,7 +733,9 @@ function renderEconReward(dash, preset) {
 function renderEconShop(dash, preset) {
   const cls = dash.classroom;
   const pending = dash.purchases.filter((p) => p.status === 'pending');
-  const approved = dash.purchases.filter((p) => p.status === 'approved' && p.category !== 'avatar');
+  const approved = dash.purchases.filter((p) => p.status === 'approved' && ['coupon', 'privilege', 'snack'].includes(p.category));
+  const section = SHOP_SECTIONS.find((x) => x.id === tState.shopSection) || SHOP_SECTIONS[0];
+  const sectionItems = dash.shopItems.filter((i) => section.categories.includes(i.category));
 
   return `
     <div class="grid grid-2 mb-3">
@@ -746,7 +750,7 @@ function renderEconShop(dash, preset) {
                   return `
                   <div class="list-row">
                     <div>
-                      <div class="font-bold">${esc(p.icon)} ${esc(p.itemName)}</div>
+                      <div class="font-bold">${esc(p.icon)} ${esc(p.itemName)} <span class="pill">${esc(shopSectionOf(p.category).label)}</span></div>
                       <div class="small text-muted">${stu ? `${stu.number}번 ${esc(stu.name)} (잔액 ${formatNum(stu.balance)} 위드)` : ''} · 가격 ${formatNum(p.priceSnapshot)} 위드</div>
                     </div>
                     <div class="flex" style="gap:6px;">
@@ -764,7 +768,7 @@ function renderEconShop(dash, preset) {
 
       <div class="card card-mint">
         <div class="flex-between mb-2">
-          <h3 style="margin:0;">🎟️ 사용 대기 쿠폰 & 은행 이자</h3>
+          <h3 style="margin:0;">🎟️ 쿠폰 · 🍬 매점 전달 & 은행 이자</h3>
         </div>
         ${
           cls.enableBank
@@ -787,30 +791,38 @@ function renderEconShop(dash, preset) {
                   return `
                   <div class="list-row">
                     <span class="small font-bold">${esc(p.icon)} ${stu ? esc(stu.name) : ''} — ${esc(p.itemName)}</span>
-                    <button class="btn btn-ghost btn-sm" data-proc-pur="${esc(p.id)}" data-proc-act="mark_used">사용 완료</button>
+                    <button class="btn ${p.category === 'snack' ? 'btn-butter' : 'btn-ghost'} btn-sm" data-proc-pur="${esc(p.id)}" data-proc-act="mark_used">${p.category === 'snack' ? '🍬 전달 완료' : '사용 완료'}</button>
                   </div>
                 `;
                 })
                 .join('')}
             </div>`
-            : `<p class="text-muted small">사용 대기 중인 쿠폰이 없어요.</p>`
+            : `<p class="text-muted small">사용 대기 쿠폰이나 건네줄 매점 물건이 없어요.</p>`
         }
       </div>
     </div>
 
     <div class="card">
       <div class="flex-between mb-2">
-        <h3 style="margin:0;">${esc(preset.terms.shop)} 상품 관리</h3>
-        <button class="btn btn-primary btn-sm" id="add-shop-item-btn">+ 상품 추가</button>
+        <h3 style="margin:0;">🛍️ 가게별 상품 관리</h3>
+        <button class="btn btn-primary btn-sm" id="add-shop-item-btn">+ ${esc(section.label)} 상품 추가</button>
       </div>
+      <div class="flex-wrap mb-2">
+        ${SHOP_SECTIONS.map((sec) => {
+          const n = dash.shopItems.filter((i) => sec.categories.includes(i.category)).length;
+          return `<button type="button" class="btn btn-sm ${sec.id === section.id ? 'btn-butter' : 'btn-ghost'}" data-shop-section="${sec.id}">${sec.icon} ${esc(sec.label)} (${n})</button>`;
+        }).join('')}
+      </div>
+      <p class="small text-muted" style="margin:0 0 12px;">${esc(section.desc)}${section.id === 'title' ? ' 상품 이름이 그대로 칭호가 되고, 승인하면 학생 이름 위에 바로 달려요.' : ''}${section.id === 'snack' ? ' 승인하면 재고가 줄고, 물건을 건넨 뒤 <b>전달 완료</b>를 눌러요.' : ''}</p>
+      ${sectionItems.length ? '' : '<p class="text-muted small">아직 이 가게에 상품이 없어요. 오른쪽 위 버튼으로 추가해 보세요.</p>'}
       <div class="shop-grid">
-        ${dash.shopItems
+        ${sectionItems
           .map(
             (i) => `
           <div class="shop-card">
             <div class="flex-between">
               <div class="shop-icon">${esc(i.icon)}</div>
-              <span class="pill ${i.category === 'avatar' ? 'pill-lavender' : 'pill-butter'}">${i.category === 'avatar' ? '아바타 꾸미기' : i.category === 'privilege' ? '특별권' : '쿠폰'}</span>
+              <span class="pill ${i.category === 'avatar' ? 'pill-lavender' : i.category === 'title' ? 'pill-mint' : i.category === 'snack' ? 'pill-peach' : 'pill-butter'}">${esc(SHOP_CATEGORY_LABELS[i.category] || '쿠폰')}</span>
             </div>
             <div class="font-bold">${esc(i.name)}</div>
             <div class="small text-muted">${esc(i.description)}</div>
@@ -1682,19 +1694,35 @@ function bindTabListeners(container, dash, preset, reload) {
     showToast(`${res.count}명에게 총 ${formatNum(res.totalInterest)} 위드 이자 지급 완료!`, 'sky', 3200);
     reload();
   });
+  container.querySelectorAll('[data-shop-section]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tState.shopSection = btn.getAttribute('data-shop-section');
+      reload();
+    });
+  });
   container.querySelector('#add-shop-item-btn')?.addEventListener('click', () => {
+    const sec = SHOP_SECTIONS.find((x) => x.id === tState.shopSection) || SHOP_SECTIONS[0];
+    if (sec.id === 'avatar') {
+      showToast('꾸미기 아이템은 그림이 정해져 있어서 새로 추가할 수 없어요. 가격·재고는 지금 상품을 지우고 다시 정할 수 있어요.', 'peach', 4200);
+      return;
+    }
+    const form = {
+      title: { name: '칭호 이름', ph: '예: 웃음 전도사', icon: '🏷️', price: 100, stock: 99, cats: [['title', '칭호']] },
+      coupon: { name: '상품명', ph: '예: 보드게임 리더권', icon: '🎁', price: 100, stock: 10, cats: [['coupon', '쿠폰'], ['privilege', '특별권']] },
+      snack: { name: '물건 이름', ph: '예: 초코과자 1개', icon: '🍪', price: 30, stock: 20, cats: [['snack', '매점']] },
+    }[sec.id];
     const m = openModal(`
-      <h3 style="margin:0 0 12px;">+ 상점 상품 등록</h3>
+      <h3 style="margin:0 0 12px;">+ ${sec.icon} ${esc(sec.label)} 상품 등록</h3>
       <form id="add-item-form" class="stack">
         <div class="grid grid-2">
-          <div class="field"><label>상품명</label><input name="name" class="input" placeholder="예: 보드게임 리더권" required /></div>
-          <div class="field"><label>아이콘</label><input name="icon" class="input" value="🎁" /></div>
+          <div class="field"><label>${form.name}</label><input name="name" class="input" placeholder="${form.ph}" maxlength="20" required /></div>
+          <div class="field"><label>아이콘</label><input name="icon" class="input" value="${form.icon}" /></div>
         </div>
         <div class="field"><label>설명</label><input name="description" class="input" placeholder="상품 안내를 적어주세요" /></div>
         <div class="grid grid-3">
-          <div class="field"><label>종류</label><select name="category" class="select"><option value="coupon">쿠폰</option><option value="privilege">특별권</option></select></div>
-          <div class="field"><label>가격 (위드)</label><input name="price" type="number" class="input" value="100" /></div>
-          <div class="field"><label>재고</label><input name="stock" type="number" class="input" value="10" /></div>
+          <div class="field"><label>종류</label><select name="category" class="select">${form.cats.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></div>
+          <div class="field"><label>가격 (위드)</label><input name="price" type="number" min="0" class="input" value="${form.price}" /></div>
+          <div class="field"><label>재고${sec.id === 'title' ? ' (99 = 무제한)' : ''}</label><input name="stock" type="number" min="0" class="input" value="${form.stock}" /></div>
         </div>
         <button type="submit" class="btn btn-primary">등록하기</button>
       </form>
