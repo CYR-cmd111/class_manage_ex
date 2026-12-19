@@ -35,6 +35,8 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const store = new Store();
 adv.ensureAdvancedTables(store.db);
 if (adv.seedShopSections(store.db, genId)) store.save(); // 예전 학급에 칭호샵·매점 기본 상품 채우기
+// 예시 학급: 저학년(with-1-1)·고학년(with-5-1)을 한 번만 추가 (첫 화면 '예시 화면 둘러보기'용)
+if (require('./public/js/demoClasses.js').ensureDemoBandClasses(store.db, { genId, secret: (pin) => ({ passwordHash: hashSecret(pin) }) })) store.save();
 // Phase 3 공통 규칙(advancedFeatures.js)이 위드 거래를 기록할 때 쓰는 도구
 const advCtx = {
   genId,

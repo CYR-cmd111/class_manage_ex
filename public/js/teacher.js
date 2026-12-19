@@ -43,6 +43,16 @@ export async function renderTeacherPortal(container, { teacher, presets, onLogou
   tState.lanIp = listRes.lanIp;
   tState.port = listRes.port || 3000;
 
+  // 첫 화면 '예시 화면 둘러보기'에서 고른 학급으로 바로
+  const prefCode = sessionStorage.getItem('wv_pref_class');
+  if (prefCode) {
+    sessionStorage.removeItem('wv_pref_class');
+    const pref = tState.classrooms.find((c) => c.classCode === prefCode);
+    if (pref) {
+      tState.activeClassroomId = pref.id;
+      tState.tab = 'home';
+    }
+  }
   if (!tState.activeClassroomId && tState.classrooms.length) {
     tState.activeClassroomId = tState.classrooms[0].id;
   }

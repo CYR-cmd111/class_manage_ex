@@ -5,6 +5,7 @@ import { renderAvatarSvg, renderVillageBannerSvg, renderVillageTree, renderWithC
 import { showToast, openModal, closeModal, renderPinKeypadHtml, setGradeBandTheme } from './components.js';
 import { renderTeacherPortal } from './teacher.js';
 import { renderStudentPortal } from './student.js';
+import { DEMO_CLASS_CODES } from './demoClasses.js';
 
 const appEl = document.getElementById('app');
 let globalPresets = null;
@@ -40,6 +41,8 @@ async function renderLanding() {
         </div>
         ${renderVillageBannerSvg()}
       </div>
+
+      ${renderDemoPicker()}
 
       <div class="grid grid-2" style="margin-bottom:20px;">
         <div class="card card-economy" style="display:flex;flex-direction:column;gap:12px;">
@@ -89,7 +92,94 @@ async function renderLanding() {
     navigate(`/c/${encodeURIComponent(code)}`);
   });
   appEl.querySelector('#btn-teacher-login')?.addEventListener('click', () => openTeacherAuthModal('login'));
+  bindDemoPicker();
   appEl.querySelector('#btn-teacher-register')?.addEventListener('click', () => openTeacherAuthModal('register'));
+}
+
+// ---------- 예시 화면 둘러보기: 학년군을 먼저 고르고 학생/선생님 화면으로 ----------
+const DEMO_BAND_INFO = {
+  low: { look: '파스텔 마을 · 큰 버튼 · 쉬운 말', who: '1학년 1반 새싹 마을' },
+  mid: { look: '보드게임 모험지도 · 오늘의 미션 카드', who: '3학년 2반 해바라기 마을' },
+  high: { look: '밤하늘 RPG 상태창 · 일일 퀘스트 · 은행·송금', who: '5학년 1반 별빛 마을' },
+};
+
+function demoBand() {
+  const b = sessionStorage.getItem('wv_demo_band');
+  return DEMO_CLASS_CODES[b] ? b : 'mid';
+}
+
+function renderDemoPicker() {
+  const band = demoBand();
+  const presets = globalPresets.gradePresets;
+  return `
+    <div class="card mb-3" id="demo-picker">
+      <div class="flex-between mb-2" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <h2 style="margin:0;">👀 예시 화면 둘러보기</h2>
+          <p class="small text-muted" style="margin:4px 0 0;"><b>① 학년군을 고르고</b> → <b>② 보고 싶은 화면</b>을 누르면 예시 학급으로 바로 들어가요. 로그인은 필요 없어요.</p>
+        </div>
+      </div>
+      <div class="grid grid-3 mb-3">
+        ${['low', 'mid', 'high']
+          .map((b) => {
+            const p = presets[b];
+            const on = b === band;
+            return `<button type="button" class="card-soft text-center" data-demo-band="${b}" aria-pressed="${on}"
+              style="cursor:pointer;border:3px solid ${on ? 'var(--mint-dark, #3e9c78)' : 'transparent'};${on ? 'background:var(--mint-soft, #e6f6ef);' : ''}">
+              <div style="font-size:2rem;">${p.icon}</div>
+              <div class="font-bold">${esc(p.shortLabel)} <span class="small text-muted">(${esc(p.badge)})</span></div>
+              <div class="small text-muted">${esc(DEMO_BAND_INFO[b].look)}</div>
+              <div class="small text-soft mt-1">${esc(DEMO_BAND_INFO[b].who)}</div>
+            </button>`;
+          })
+          .join('')}
+      </div>
+      <div class="flex-wrap" style="gap:8px;">
+        <button type="button" class="btn btn-primary" data-demo-go="student">🎒 학생 화면 보기</button>
+        <button type="button" class="btn btn-mint" data-demo-go="teacher">👩‍🏫 선생님 화면 보기</button>
+        <button type="button" class="btn btn-ghost" data-demo-go="join">🙋 학생 입장 화면부터</button>
+        <button type="button" class="btn btn-ghost" data-demo-go="board">📺 전자칠판 화면</button>
+      </div>
+      <p class="small text-soft" style="margin:8px 0 0;">예시 학급은 체험용이라 마음껏 눌러 봐도 돼요. 학생 화면은 1번 학생으로 들어가고, 다른 학생은 '학생 입장 화면부터'에서 골라요(비밀번호 1234).</p>
+    </div>
+  `;
+}
+
+function bindDemoPicker() {
+  appEl.querySelectorAll('[data-demo-band]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sessionStorage.setItem('wv_demo_band', btn.getAttribute('data-demo-band'));
+      appEl.querySelectorAll('[data-demo-band]').forEach((b) => {
+        const on = b === btn;
+        b.setAttribute('aria-pressed', String(on));
+        b.style.borderColor = on ? 'var(--mint-dark, #3e9c78)' : 'transparent';
+        b.style.background = on ? 'var(--mint-soft, #e6f6ef)' : '';
+      });
+    });
+  });
+  appEl.querySelectorAll('[data-demo-go]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const code = DEMO_CLASS_CODES[demoBand()];
+      const go = btn.getAttribute('data-demo-go');
+      if (go === 'join') return navigate(`/c/${code}`);
+      if (go === 'board') return navigate(`/board/${code}`);
+      try {
+        if (go === 'teacher') {
+          const res = await api('/api/teacher/login', { method: 'POST', body: { username: 'teacher', password: '1234' } });
+          setStoredToken(res.token);
+          sessionStorage.setItem('wv_pref_class', code);
+          return navigate('/teacher');
+        }
+        const { students } = await api(`/api/classrooms/code/${code}`);
+        if (!students.length) throw new Error('예시 학급에 학생이 없어요.');
+        const res = await api('/api/student/login', { method: 'POST', body: { classCode: code, studentId: students[0].id, pin: '1234' } });
+        setStoredToken(res.token);
+        navigate('/student');
+      } catch (err) {
+        showToast(`예시 화면을 열지 못했어요: ${err.message} (예시 계정 비밀번호를 바꿨거나 예시 학급을 지웠을 수 있어요)`, 'peach', 4200);
+      }
+    });
+  });
 }
 
 function openTeacherAuthModal(mode = 'login') {

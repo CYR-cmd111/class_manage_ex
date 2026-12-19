@@ -18,6 +18,7 @@ import {
 import * as adv from './advancedFeatures.js';
 import * as cf from './classFeatures.js';
 import * as rw from './roleWork.js';
+import { ensureDemoBandClasses } from './demoClasses.js';
 
 const STORAGE_KEY = 'with_village_local_db_v1';
 const AVATAR_SPECIES = ['fox', 'bunny', 'bear', 'cat', 'shiba', 'chick', 'panda', 'frog'];
@@ -210,12 +211,15 @@ function seedLocalDb() {
   return db;
 }
 
+const demoCtx = { genId, secret: (pin) => ({ pin }) };
+
 function loadDb() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const db = adv.ensureAdvancedTables(JSON.parse(raw));
       if (adv.seedShopSections(db, genId)) saveDb(db); // 예전 학급에 칭호샵·매점 기본 상품 채우기
+      if (ensureDemoBandClasses(db, demoCtx)) saveDb(db); // 저학년·고학년 예시 학급
       return db;
     }
   } catch {
@@ -223,6 +227,7 @@ function loadDb() {
   }
   const db = adv.ensureAdvancedTables(seedLocalDb());
   db.classrooms.forEach((c) => (c.shopSectionsSeeded = true));
+  ensureDemoBandClasses(db, demoCtx); // 저학년·고학년 예시 학급
   saveDb(db);
   return db;
 }
