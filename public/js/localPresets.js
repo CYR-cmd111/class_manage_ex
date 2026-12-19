@@ -53,6 +53,7 @@ export const GRADE_PRESETS = {
       { title: '줄서기 리더', description: '이동할 때 친구들과 예쁘게 줄을 서요.', salary: 50, baseXp: 10, capacity: 2, icon: '🐥' },
       { title: '책장 지킴이', description: '읽은 책을 제자리에 정리해요.', salary: 50, baseXp: 10, capacity: 2, icon: '📚' },
       { title: '꽃·물 도우미', description: '교실 화분에 물을 주고 돌봐 줘요.', salary: 50, baseXp: 10, capacity: 2, icon: '🌷' },
+      { title: '가게 도우미', description: '우리 반 가게에서 친구가 산 물건을 건네줘요.', salary: 50, baseXp: 10, capacity: 1, icon: '🧺', kind: 'merchant' },
     ],
   },
   mid: {
@@ -110,6 +111,7 @@ export const GRADE_PRESETS = {
       { title: '에너지 지킴이', description: '쉬는 시간 불·냉난방 절약을 챙겨요.', salary: 70, baseXp: 10, capacity: 2, icon: '💡' },
       { title: '우정·환영 도우미', description: '아프거나 도움이 필요한 친구를 챙겨요.', salary: 90, baseXp: 10, capacity: 2, icon: '💌' },
       { title: '급식·질서 위원', description: '급식실 이동과 정리 정돈을 도와요.', salary: 80, baseXp: 10, capacity: 2, icon: '🍱' },
+      { title: '매점 상인', description: '우리 반 매점·쿠폰 가게를 열고 친구들의 주문을 처리해요.', salary: 90, baseXp: 10, capacity: 1, icon: '🏪', kind: 'merchant' },
     ],
   },
   high: {
@@ -169,9 +171,73 @@ export const GRADE_PRESETS = {
       { title: '미디어·IT 매니저', description: '태블릿 충전함과 전자칠판 준비를 챙겨요.', salary: 110, baseXp: 10, capacity: 2, icon: '💻' },
       { title: '학급 기자', description: '우리 반 소식과 협동 미션 진행 상황을 정리해요.', salary: 100, baseXp: 10, capacity: 2, icon: '📰' },
       { title: '갈등 중재자', description: '친구 간 작은 다툼을 경청하고 대화로 풀어줘요.', salary: 120, baseXp: 12, capacity: 2, icon: '🤝' },
+      { title: '매점 상인', description: '우리 반 매점·쿠폰 가게를 열고 친구들의 주문을 처리해요.', salary: 120, baseXp: 12, capacity: 1, icon: '🏪', kind: 'merchant' },
     ],
   },
 };
+
+/* =====================================================================
+   1인1역 업무 유형 & 역할 도감 (v1.4)
+   - 업무 유형(kind)이 학생의 '내 업무' 화면 모양을 정해요.
+   - 역할 도감에서 고르면 설명·할 일 목록이 자동으로 채워져서, 매번 적을 필요가 없어요.
+   - 예전에 만든 역할도 이름이 도감과 같으면 같은 업무 화면을 써요.
+   ===================================================================== */
+
+export const WORK_KINDS = {
+  basic: { id: 'basic', label: '기본 업무', icon: '📋', desc: '할 일 체크리스트를 보고 "다 했어요"로 선생님께 보고해요.' },
+  merchant: { id: 'merchant', label: '상인 · 가게 계산대', icon: '🏪', desc: '친구들의 매점·쿠폰 주문을 받아 승인하고, 산 물건을 건네줘요.' },
+  banker: { id: 'banker', label: '은행원 · 은행 창구', icon: '🏦', desc: '반 전체 저축 현황과 이자율을 확인해요. 친구 한 명 한 명의 잔액은 보이지 않아요.' },
+  treasurer: { id: 'treasurer', label: '국세청 · 공동기금 장부', icon: '📊', desc: '세금으로 모인 공동기금과 목표, 정산 기록을 확인해요.' },
+};
+
+export const DEFAULT_ROLE_TASK = '오늘 맡은 일을 끝까지 했어요';
+
+// group: 가게·경제 / 교실 돌봄 / 학습·소통
+export const ROLE_CATALOG = [
+  // 가게·경제
+  { key: 'shop_merchant', group: 'economy', title: '매점 상인', icon: '🏪', kind: 'merchant', description: '우리 반 매점·쿠폰 가게를 열고 친구들의 주문을 처리해요.', tasks: ['가게 주문 확인하고 처리하기', '승인한 물건 친구에게 건네주기', '다 떨어져 가는 물건 선생님께 알리기'] },
+  { key: 'shop_helper', group: 'economy', title: '가게 도우미', icon: '🧺', kind: 'merchant', description: '우리 반 가게에서 친구가 산 물건을 건네줘요.', tasks: ['가게 주문 확인하기', '산 물건 친구에게 건네주기'] },
+  { key: 'coupon_keeper', group: 'economy', title: '쿠폰 가게 주인', icon: '🎟️', kind: 'merchant', description: '쿠폰·특별권 주문을 받아 처리해요.', tasks: ['쿠폰 주문 확인하고 처리하기', '쿠폰 쓰는 날 친구에게 알려 주기'] },
+  { key: 'banker', group: 'economy', title: '은행원', icon: '🏦', kind: 'banker', description: '위드 통장과 저축 확인을 돕고 경제 소식을 전해요.', tasks: ['반 저축 현황 확인하기', '이자 받는 날 친구들에게 알리기', '경제 소식 한 가지 전하기'] },
+  { key: 'treasurer', group: 'economy', title: '국세청장', icon: '📊', kind: 'treasurer', description: '공동기금 현황을 확인하고 예산 사용을 기록해요.', tasks: ['공동기금 금액 확인하기', '목표까지 남은 위드 알리기', '이번 주 세금 기록 살펴보기'] },
+  // 교실 돌봄
+  { key: 'board', group: 'care', title: '칠판 도우미', icon: '🧽', kind: 'basic', description: '수업이 끝나면 칠판을 깨끗하게 지워요.', tasks: ['쉬는 시간마다 칠판 지우기', '분필·보드마커 정리하기'] },
+  { key: 'milk', group: 'care', title: '우유 도우미', icon: '🥛', kind: 'basic', description: '우유와 간식을 친구들에게 나눠 줘요.', tasks: ['우유 받아 오기', '친구들에게 나눠 주기', '빈 상자 정리하기'] },
+  { key: 'books_low', group: 'care', title: '책장 지킴이', icon: '📚', kind: 'basic', description: '읽은 책을 제자리에 정리해요.', tasks: ['책장 줄 맞추기', '제자리에 없는 책 꽂기'] },
+  { key: 'plants', group: 'care', title: '꽃·물 도우미', icon: '🌷', kind: 'basic', description: '교실 화분에 물을 주고 돌봐 줘요.', tasks: ['화분 흙이 말랐는지 보기', '물 주기', '시든 잎 떼어 주기'] },
+  { key: 'clean', group: 'care', title: '환경 미화원', icon: '🧹', kind: 'basic', description: '교실 바닥과 쓰레기통을 깔끔하게 관리해요.', tasks: ['교실 바닥 쓰레기 줍기', '쓰레기통 주변 정리하기', '청소 도구 제자리 두기'] },
+  { key: 'recycle', group: 'care', title: '환경 관리자', icon: '♻️', kind: 'basic', description: '분리수거와 교실 위생 상태를 점검해요.', tasks: ['분리수거함 확인하기', '잘못 버린 쓰레기 다시 나누기', '창문 열어 환기하기'] },
+  { key: 'energy', group: 'care', title: '에너지 지킴이', icon: '💡', kind: 'basic', description: '쉬는 시간 불·냉난방 절약을 챙겨요.', tasks: ['이동 수업 때 불 끄기', '냉난방기 켜짐 확인하기', '하교 때 전기 끄기'] },
+  { key: 'library', group: 'care', title: '도서 사서', icon: '📖', kind: 'basic', description: '학급 문고 대출·반납과 정리를 맡아요.', tasks: ['빌려 간 책 기록하기', '반납된 책 꽂기', '학급 문고 정리하기'] },
+  { key: 'lunch', group: 'care', title: '급식·질서 위원', icon: '🍱', kind: 'basic', description: '급식실 이동과 정리 정돈을 도와요.', tasks: ['급식 줄 정리하기', '식판 반납 확인하기'] },
+  { key: 'it', group: 'care', title: '미디어·IT 매니저', icon: '💻', kind: 'basic', description: '태블릿 충전함과 전자칠판 준비를 챙겨요.', tasks: ['태블릿 충전함에 꽂기', '전자칠판 켜고 끄기', '충전기 줄 정리하기'] },
+  // 학습·소통
+  { key: 'line', group: 'talk', title: '줄서기 리더', icon: '🐥', kind: 'basic', description: '이동할 때 친구들과 예쁘게 줄을 서요.', tasks: ['이동 전에 줄 세우기', '맨 앞에서 길 안내하기'] },
+  { key: 'notice', group: 'talk', title: '안내·알림장 매니저', icon: '📢', kind: 'basic', description: '중요한 공지와 준비물을 빠짐없이 안내해요.', tasks: ['오늘 알림장 칠판에 쓰기', '내일 준비물 알려 주기'] },
+  { key: 'welcome', group: 'talk', title: '우정·환영 도우미', icon: '💌', kind: 'basic', description: '아프거나 도움이 필요한 친구를 챙겨요.', tasks: ['결석한 친구 자리 챙기기', '혼자 있는 친구에게 먼저 말 걸기'] },
+  { key: 'reporter', group: 'talk', title: '학급 기자', icon: '📰', kind: 'basic', description: '우리 반 소식과 협동 미션 진행 상황을 정리해요.', tasks: ['오늘 우리 반 소식 한 가지 찾기', '미션 진행 상황 알리기'] },
+  { key: 'mediator', group: 'talk', title: '갈등 중재자', icon: '🤝', kind: 'basic', description: '친구 간 작은 다툼을 경청하고 대화로 풀어줘요.', tasks: ['다툰 친구 이야기 끝까지 듣기', '선생님께 알려야 할 일 전하기'] },
+  { key: 'homework', group: 'talk', title: '숙제 확인 도우미', icon: '✅', kind: 'basic', description: '숙제·과제 제출을 확인하고 모아 줘요.', tasks: ['숙제 걷기', '안 낸 친구 선생님께 알리기'] },
+  { key: 'attendance', group: 'talk', title: '출석 도우미', icon: '🙋', kind: 'basic', description: '아침에 친구들이 다 왔는지 확인해요.', tasks: ['아침 출석 확인하기', '늦은 친구 선생님께 알리기'] },
+];
+
+export const ROLE_CATALOG_GROUPS = [
+  { id: 'economy', label: '가게·경제', icon: '💰' },
+  { id: 'care', label: '교실 돌봄', icon: '🧹' },
+  { id: 'talk', label: '학습·소통', icon: '📣' },
+];
+
+// 역할의 업무 유형·할 일 목록 (따로 적지 않았으면 도감에서 이름으로 찾아 채워요)
+export function resolveRoleWork(role) {
+  if (!role) return null;
+  const match = ROLE_CATALOG.find((c) => c.title === role.title);
+  const kind = WORK_KINDS[role.kind] ? role.kind : match ? match.kind : 'basic';
+  const own = Array.isArray(role.tasks) ? role.tasks.map((t) => String(t).trim()).filter(Boolean) : [];
+  const tasks = own.length ? own : match ? match.tasks : [DEFAULT_ROLE_TASK];
+  return { ...role, kind, tasks };
+}
+
+export const TITLE_PROPOSAL_ICONS = ['🌟', '🌈', '🔥', '🍀', '🦄', '🐉', '🎨', '🎵', '⚽', '📚', '🧠', '💎', '🚀', '🌸', '🛡️', '👑'];
 
 export const SEL_TAGS = [
   { id: 'self', label: '자기관리', color: '#B8E0D2', emoji: '🌱' },

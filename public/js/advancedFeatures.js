@@ -59,6 +59,8 @@ function daysInMonthSoFar(month, today) {
 export function ensureAdvancedTables(db) {
   if (!Array.isArray(db.transfers)) db.transfers = [];
   if (!Array.isArray(db.seasons)) db.seasons = [];
+  if (!Array.isArray(db.roleReports)) db.roleReports = []; // v1.4 1인1역 업무 보고
+  if (!Array.isArray(db.titleProposals)) db.titleProposals = []; // v1.4 학생 칭호 제안
   return db;
 }
 

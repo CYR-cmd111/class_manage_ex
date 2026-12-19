@@ -17,6 +17,7 @@ import {
 } from './localPresets.js';
 import * as adv from './advancedFeatures.js';
 import * as cf from './classFeatures.js';
+import * as rw from './roleWork.js';
 
 const STORAGE_KEY = 'with_village_local_db_v1';
 const AVATAR_SPECIES = ['fox', 'bunny', 'bear', 'cat', 'shiba', 'chick', 'panda', 'frog'];
@@ -119,7 +120,7 @@ function seedLocalDb() {
     { num: 5, name: '정하준', species: 'shiba', bodyColor: '#FFE8B6', xp: 75, balance: 160, savings: 0, roleIdx: 4, title: 'helper', ownedAvatar: [], equipped: { hat: null, pet: null, bg: 'cream' } },
     { num: 6, name: '강수아', species: 'chick', bodyColor: '#FFF3B0', xp: 120, balance: 175, savings: 50, roleIdx: 5, title: 'explorer', ownedAvatar: ['flower'], equipped: { hat: 'flower', pet: null, bg: 'cream' } },
     { num: 7, name: '조예준', species: 'panda', bodyColor: '#EEF2F5', xp: 60, balance: 115, savings: 0, roleIdx: 0, title: 'helper', ownedAvatar: [], equipped: { hat: null, pet: null, bg: 'cream' } },
-    { num: 8, name: '윤채원', species: 'frog', bodyColor: '#D6F0D8', xp: 205, balance: 295, savings: 120, roleIdx: 4, title: 'citizen', ownedAvatar: ['crown', 'bunny', 'mint'], equipped: { hat: 'crown', pet: 'bunny', bg: 'mint' } },
+    { num: 8, name: '윤채원', species: 'frog', bodyColor: '#D6F0D8', xp: 205, balance: 295, savings: 120, roleIdx: 6, title: 'citizen', ownedAvatar: ['crown', 'bunny', 'mint'], equipped: { hat: 'crown', pet: 'bunny', bg: 'mint' } },
   ];
 
   demoStudents.forEach((ds) => {
@@ -631,8 +632,11 @@ export async function handleLocalApi(path, options = {}, token = '') {
       today,
       classroom: cls,
       students,
-      roles: db.roles.filter((r) => r.classroomId === cls.id && r.isActive),
+      roles: rw.describeRoles(db.roles.filter((r) => r.classroomId === cls.id && r.isActive)),
       todayRoleChecks,
+      roleReports: rw.recentRoleReports(db, cls.id),
+      titleProposals: rw.describeTitleProposals(db, db.titleProposals.filter((p) => p.classroomId === cls.id && p.status !== 'cancelled')).slice(0, 40),
+      roleWork: rw.roleWorkSettings(cls),
       shopItems: db.shopItems.filter((i) => i.classroomId === cls.id && i.isActive),
       purchases,
       transactions: db.transactions.filter((x) => x.classroomId === cls.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
@@ -647,6 +651,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
         todayDiaryCount: diaries.filter((d) => d.date === today).length,
         todayDoneCount: todayRoleChecks.filter((c) => c.status === 'done').length,
         pendingPurchases: purchases.filter((p) => p.status === 'pending').length,
+        pendingTitleProposals: db.titleProposals.filter((p) => p.classroomId === cls.id && p.status === 'pending').length,
         totalCirculation: active.reduce((a, s) => a + (s.balance || 0), 0),
         totalSavings: active.reduce((a, s) => a + (s.savingsBalance || 0), 0),
         totalClassXp: active.reduce((a, s) => a + (s.xp || 0), 0),
@@ -684,6 +689,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
     if (body.missionGoalXp !== undefined) cls.missionGoalXp = Math.max(100, Number(body.missionGoalXp) || 1000);
     if (body.todayNotice !== undefined) cls.todayNotice = String(body.todayNotice).trim();
     adv.applyAdvancedSettings(cls, body);
+    rw.applyRoleWorkSettings(cls, body);
     saveDb(db);
     emitLocal('settings_updated', cls.id);
     return { classroom: cls };
@@ -749,8 +755,7 @@ export async function handleLocalApi(path, options = {}, token = '') {
   m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/roles$/);
   if (method === 'POST' && m) {
     ownedCls(needTeacher(), m[1]);
-    if (!String(body.title || '').trim()) fail(400, '역할 이름을 입력해 주세요.');
-    const role = { id: genId('role'), classroomId: m[1], title: String(body.title).trim(), description: body.description || '', salary: Number(body.salary) || 50, baseXp: Number(body.baseXp) || 10, capacity: 2, icon: body.icon || '⭐', isActive: true };
+    const role = rw.buildRole(m[1], body, genId); // 역할 도감에서 고른 업무 유형·할 일 목록까지
     db.roles.push(role);
     saveDb(db);
     emitLocal('roles_updated', m[1]);
@@ -758,6 +763,13 @@ export async function handleLocalApi(path, options = {}, token = '') {
   }
 
   m = pathname.match(/^\/api\/teacher\/roles\/([^/]+)$/);
+  if (method === 'PATCH' && m) {
+    const r = ownedRecord(needTeacher(), db.roles, m[1], '역할');
+    rw.patchRole(r, body);
+    saveDb(db);
+    emitLocal('roles_updated', r.classroomId);
+    return { role: r };
+  }
   if (method === 'DELETE' && m) {
     const r = ownedRecord(needTeacher(), db.roles, m[1], '역할');
     if (r) {
@@ -877,27 +889,20 @@ export async function handleLocalApi(path, options = {}, token = '') {
   if (method === 'POST' && m) {
     const t = needTeacher();
     const p = ownedRecord(t, db.purchases, m[1], '구매 요청');
-    const stu = db.students.find((s) => s.id === p.studentId);
-    const item = db.shopItems.find((i) => i.id === p.itemId);
-    if (body.action === 'approve') {
-      if (p.status !== 'pending') fail(409, '이미 처리된 요청입니다.');
-      if (!stu || stu.balance < p.priceSnapshot) fail(400, '학생의 보유 위드가 부족해서 승인할 수 없어요.');
-      if (item && item.stock <= 0) fail(400, '상품 재고가 부족해요.');
-      addTx(db, p.classroomId, p.studentId, 'shop', -p.priceSnapshot, `상점 구매: ${p.itemName}`, t.id, p.id);
-      if (item && item.stock < 99) item.stock = Math.max(0, item.stock - 1);
-      adv.grantApprovedPurchase(stu, p); // 꾸미기는 바로 착용, 칭호는 바로 달기
-      p.status = 'approved';
-    } else if (body.action === 'reject') {
-      if (p.status !== 'pending') fail(409, '이미 처리된 요청입니다.');
-      p.status = 'rejected';
-    } else if (body.action === 'mark_used') {
-      if (p.status !== 'approved') fail(409, '승인된 쿠폰·매점 물건만 완료 처리할 수 있어요.');
-      p.status = 'used';
-    } else fail(400, '올바르지 않은 처리 명령입니다.');
-    p.processedAt = new Date().toISOString();
+    rw.processPurchase(db, advCtx, p, body.action, { id: t.id }); // 학생 상인과 같은 규칙
     saveDb(db);
     emitLocal('shop_updated', p.classroomId);
     return { purchase: p };
+  }
+
+  // v1.4 학생 칭호 제안 처리 (규칙은 roleWork.js)
+  m = pathname.match(/^\/api\/teacher\/title-proposals\/([^/]+)\/process$/);
+  if (method === 'POST' && m) {
+    const tp = ownedRecord(needTeacher(), db.titleProposals, m[1], '칭호 제안');
+    const result = rw.processTitleProposal(db, genId, tp, body);
+    saveDb(db);
+    emitLocal('shop_updated', tp.classroomId);
+    return result;
   }
 
   m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/pay-interest$/);
@@ -998,10 +1003,12 @@ export async function handleLocalApi(path, options = {}, token = '') {
     const diaries = db.diaries.filter((d) => d.studentId === student.id).sort((a, b) => (a.date < b.date ? 1 : -1));
     return {
       today,
-      classroom: { ...classroom, ...adv.advancedSettings(classroom) },
+      classroom: { ...classroom, ...adv.advancedSettings(classroom), ...rw.roleWorkSettings(classroom) },
       student: sanitizeStudent(db, student, true),
-      role: db.roles.find((r) => r.id === student.roleId && r.isActive) || null,
+      role: rw.describeRoles(db.roles.filter((r) => r.id === student.roleId && r.isActive))[0] || null,
       todayCheck: db.roleChecks.find((c) => c.studentId === student.id && c.date === today) || null,
+      work: rw.buildWorkView(db, classroom, student, today),
+      titleProposals: db.titleProposals.filter((p) => p.studentId === student.id && p.status !== 'cancelled').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 10),
       todayDiary: diaries.find((d) => d.date === today) || null,
       diaries,
       transactions: db.transactions.filter((t) => t.studentId === student.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
@@ -1040,6 +1047,38 @@ export async function handleLocalApi(path, options = {}, token = '') {
     emitLocal('economy_updated', classroom.id);
     return { transfer: tr };
   }
+  // v1.4 내 업무: 업무 보고 · 상인 계산대 · 칭호 제안 (규칙은 roleWork.js)
+  if (method === 'POST' && pathname === '/api/student/work/report') {
+    const { student, classroom } = needStudent();
+    const report = rw.submitRoleReport(db, genId, classroom, student, body, todayLocal());
+    saveDb(db);
+    emitLocal('roles_updated', classroom.id);
+    return { report };
+  }
+  m = pathname.match(/^\/api\/student\/work\/purchases\/([^/]+)$/);
+  if (method === 'POST' && m) {
+    const { student, classroom } = needStudent();
+    const purchase = rw.merchantProcess(db, advCtx, classroom, student, m[1], body.action);
+    saveDb(db);
+    emitLocal('shop_updated', classroom.id);
+    return { purchase };
+  }
+  if (method === 'POST' && pathname === '/api/student/title-proposals') {
+    const { student, classroom } = needStudent();
+    const proposal = rw.proposeTitle(db, genId, classroom, student, body);
+    saveDb(db);
+    emitLocal('shop_updated', classroom.id);
+    return { proposal };
+  }
+  m = pathname.match(/^\/api\/student\/title-proposals\/([^/]+)\/cancel$/);
+  if (method === 'POST' && m) {
+    const { student, classroom } = needStudent();
+    const proposal = rw.cancelTitleProposal(db, student, m[1]);
+    saveDb(db);
+    emitLocal('shop_updated', classroom.id);
+    return { proposal };
+  }
+
   if (method === 'GET' && pathname === '/api/student/review') {
     const { student, classroom } = needStudent();
     return adv.buildMonthlyReview(db, classroom, student, query.get('month'));

@@ -247,6 +247,104 @@ export async function runScenario(call, label) {
   ok(role && role.salary === 90 && role.capacity === 2 && newKid.roleId === role.id && r.j.students.find((s) => s.number === 2).roleId === role.id, '역할 추가·담당 학생 배정(인원 자동 늘림)');
   ok(Boolean(await login({ classCode: 'with-3-2', studentId: newKid.id, pin: '0567' })), '엑셀 비밀번호(567 → 0567)로 새 학생 로그인');
 
+  // --- v1.4: 역할 도감 · 업무 유형 ---
+  r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
+  const shopRole = r.j.roles.find((x) => x.title === '매점 상인');
+  ok(shopRole && shopRole.kind === 'merchant' && shopRole.tasks.length >= 2, '기본 역할에 상인(업무 유형·할 일 자동)');
+  ok(r.j.roles.find((x) => x.title === '환경 미화원')?.tasks.length >= 2, '예전 역할도 도감 이름으로 할 일 채움');
+  ok(r.j.roles.find((x) => x.title === '엑셀 반장')?.tasks.length === 1, '도감에 없는 역할은 기본 할 일 1개');
+  r = await call('POST', `/api/teacher/classrooms/${cid}/roles`, { title: '저축 도우미', kind: 'banker', tasks: '저축 현황 보기\n\n이자 알리기' }, T);
+  ok(r.j.role?.kind === 'banker' && r.j.role.tasks.length === 2, '역할 추가: 업무 유형·할 일 목록 저장', JSON.stringify(r.j));
+  r = await call('PATCH', `/api/teacher/roles/${r.j.role.id}`, { kind: 'treasurer', tasks: ['기금 확인'] }, T);
+  ok(r.s === 200 && r.j.role.kind === 'treasurer' && r.j.role.tasks.length === 1, '역할 고치기: 업무 유형 바꾸기', r.s);
+
+  // 업무 보고
+  const NK = await login({ classCode: 'with-3-2', studentId: newKid.id, pin: '0567' });
+  home = (await call('GET', '/api/student/home', null, NK)).j;
+  ok(home.work?.kind === 'basic' && home.work.role.tasks.length === 1, '학생: 내 업무 화면(기본)');
+  r = await call('POST', '/api/student/work/report', { doneTasks: ['없는 일'] }, NK);
+  ok(r.s === 400, '목록에 없는 일만 보고하면 거절', r.s);
+  r = await call('POST', '/api/student/work/report', { doneTasks: home.work.role.tasks, note: '다 했어요' }, NK);
+  ok(r.s === 200 && r.j.report.doneTasks.length === 1, '업무 보고', r.s);
+  r = await call('POST', '/api/student/work/report', { doneTasks: ['오늘 맡은 일을 끝까지 했어요'] }, S1);
+  ok(r.s === 409, '선생님이 이미 완료 체크한 날은 보고 안 받음', r.s);
+  r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
+  ok(r.j.roleReports.some((x) => x.studentId === newKid.id), '선생님 화면에 업무 보고 표시');
+
+  // 상인 계산대
+  const merchantStu = st.find((s) => s.roleId === shopRole.id);
+  const M = await login({ classCode: 'with-3-2', studentId: merchantStu.id, pin: '1234' });
+  home = (await call('GET', '/api/student/home', null, M)).j;
+  ok(home.work?.kind === 'merchant' && home.work.merchant?.canApprove === true, '상인: 가게 계산대 화면');
+  r = await call('POST', `/api/teacher/classrooms/${cid}/manual-reward`, { studentIds: [st[0].id, st[1].id, merchantStu.id], moneyAmount: 300, xpAmount: 0, reason: '시장 놀이 용돈' }, T);
+  ok(r.s === 200, '선생님 수시 위드 지급(역할과 무관)', r.s);
+  let buyer = (await call('GET', '/api/student/home', null, S2)).j;
+  const mSnack = buyer.shopItems.find((i) => i.category === 'snack' && i.stock > 0 && i.price <= buyer.student.balance);
+  r = await call('POST', '/api/student/purchases', { itemId: mSnack.id }, S2);
+  const mSnackOrder = r.j.purchase.id;
+  home = (await call('GET', '/api/student/home', null, M)).j;
+  const seen = home.work.merchant.pending.find((p) => p.id === mSnackOrder);
+  ok(seen && seen.canAfford === true && seen.balance === undefined, '상인: 주문 보임(친구 잔액 숫자는 안 보임)');
+  r = await call('POST', `/api/student/work/purchases/${mSnackOrder}`, { action: 'approve' }, S2);
+  ok(r.s === 403, '상인이 아닌 학생은 계산대 못 씀', r.s);
+  r = await call('POST', `/api/student/work/purchases/${mSnackOrder}`, { action: 'approve' }, M);
+  ok(r.s === 200 && r.j.purchase.status === 'approved' && r.j.purchase.processedBy?.studentId === merchantStu.id, '상인: 주문 승인', r.s);
+  buyer = (await call('GET', '/api/student/home', null, S2)).j;
+  ok(buyer.transactions[0].amount === -mSnack.price && buyer.transactions[0].reason.includes('상인'), '상인 승인 → 위드 차감·기록에 상인 표시');
+  r = await call('POST', `/api/student/work/purchases/${mSnackOrder}`, { action: 'approve' }, M);
+  ok(r.s === 409, '상인: 이중 승인 방지', r.s);
+  r = await call('POST', `/api/student/work/purchases/${mSnackOrder}`, { action: 'deliver' }, M);
+  ok(r.s === 200 && r.j.purchase.status === 'used', '상인: 물건 건네줌', r.s);
+  home = (await call('GET', '/api/student/home', null, M)).j;
+  const ownItem = home.shopItems.find((i) => i.category === 'snack' && i.stock > 0 && i.price <= home.student.balance);
+  r = await call('POST', '/api/student/purchases', { itemId: ownItem.id }, M);
+  r = await call('POST', `/api/student/work/purchases/${r.j.purchase.id}`, { action: 'approve' }, M);
+  ok(r.s === 403, '상인: 내 주문은 내가 승인 못 함', r.s);
+  const mTitleItem = buyer.shopItems.find((i) => i.category === 'title' && !(buyer.student.ownedTitles || []).some((t) => t.id === `shop:${i.id}`));
+  r = await call('POST', '/api/student/purchases', { itemId: mTitleItem.id }, S2);
+  r = await call('POST', `/api/student/work/purchases/${r.j.purchase.id}`, { action: 'approve' }, M);
+  ok(r.s === 403, '상인: 칭호 주문은 선생님만', r.s);
+  await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { merchantCanApprove: false }, T);
+  r = await call('POST', '/api/student/purchases', { itemId: mSnack.id }, S1);
+  r = await call('POST', `/api/student/work/purchases/${r.j.purchase.id}`, { action: 'approve' }, M);
+  ok(r.s === 403, '선생님이 상인 승인을 끄면 승인 못 함', r.s);
+  await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { merchantCanApprove: true }, T);
+
+  // 학생 칭호 제안
+  r = await call('POST', '/api/student/title-proposals', { label: '가', icon: '🧠' }, S2);
+  ok(r.s === 400, '칭호 제안: 너무 짧은 이름 거절', r.s);
+  r = await call('POST', '/api/student/title-proposals', { label: '수학 천재', icon: '🧠', reason: '수학이 좋아요' }, S2);
+  ok(r.s === 200 || r.s === 201, '칭호 제안', r.s);
+  const tpId = r.j.proposal.id;
+  r = await call('POST', '/api/student/title-proposals', { label: '수학천재', icon: '🌟' }, S1);
+  ok(r.s === 409, '칭호 제안: 같은 이름 중복 거절', r.s);
+  r = await call('POST', '/api/student/title-proposals', { label: '새싹 주민' }, S1);
+  ok(r.s === 409, '칭호 제안: 레벨 칭호와 같은 이름 거절', r.s);
+  r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
+  ok(r.j.summary.pendingTitleProposals === 1 && r.j.titleProposals[0].student.name, '선생님: 칭호 제안 목록');
+  r = await call('POST', `/api/teacher/title-proposals/${tpId}/process`, { action: 'approve', price: 70 }, O);
+  ok(r.s === 404, '다른 선생님은 칭호 제안 처리 못 함', r.s);
+  r = await call('POST', `/api/teacher/title-proposals/${tpId}/process`, { action: 'approve', price: 70, giftToProposer: true }, T);
+  ok(r.s === 200 && r.j.item?.category === 'title' && r.j.item.price === 70, '칭호 제안 승인 → 칭호샵 상품', r.s);
+  const newTitleId = `shop:${r.j.item.id}`;
+  r = await call('POST', `/api/teacher/title-proposals/${tpId}/process`, { action: 'approve' }, T);
+  ok(r.s === 409, '칭호 제안 이중 처리 방지', r.s);
+  buyer = (await call('GET', '/api/student/home', null, S2)).j;
+  ok(buyer.student.ownedTitles.some((t) => t.id === newTitleId) && buyer.titleProposals[0].status === 'approved', '제안한 학생에게 칭호 선물');
+  ok(buyer.shopItems.some((i) => i.name === '수학 천재' && i.category === 'title'), '친구들도 칭호샵에서 볼 수 있음');
+  r = await call('POST', '/api/student/title-proposals', { label: '청소 요정', icon: '🌸' }, S1);
+  const tp2 = r.j.proposal.id;
+  r = await call('POST', `/api/student/title-proposals/${tp2}/cancel`, {}, S2);
+  ok(r.s === 404, '다른 친구 제안은 취소 못 함', r.s);
+  r = await call('POST', `/api/teacher/title-proposals/${tp2}/process`, { action: 'reject', teacherNote: '조금 더 생각해 봐요' }, T);
+  ok(r.s === 200 && r.j.proposal.status === 'rejected', '칭호 제안 반려', r.s);
+  r = await call('POST', '/api/student/title-proposals', { label: '달리기 왕', icon: '⚽' }, S1);
+  r = await call('POST', `/api/student/title-proposals/${r.j.proposal.id}/cancel`, {}, S1);
+  ok(r.s === 200 && r.j.proposal.status === 'cancelled', '내 칭호 제안 취소', r.s);
+  await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { allowTitleProposals: false }, T);
+  r = await call('POST', '/api/student/title-proposals', { label: '꺼진 제안' }, S1);
+  ok(r.s === 403, '선생님이 칭호 제안을 끄면 거절', r.s);
+
   console.log(`[${label}] 통과 ${pass} / 실패 ${failures.length}`);
   failures.forEach((f) => console.log(`   ❌ ${f}`));
   return failures.length;

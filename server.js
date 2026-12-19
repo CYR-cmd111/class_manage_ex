@@ -27,6 +27,7 @@ const {
 } = require('./lib/store');
 const adv = require('./public/js/advancedFeatures.js');
 const cf = require('./public/js/classFeatures.js');
+const rw = require('./public/js/roleWork.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -696,8 +697,14 @@ async function handleApi(req, res, urlObj) {
       today,
       classroom,
       students,
-      roles,
+      roles: rw.describeRoles(roles),
       todayRoleChecks,
+      roleReports: rw.recentRoleReports(store.db, classroom.id),
+      titleProposals: rw.describeTitleProposals(
+        store.db,
+        store.db.titleProposals.filter((p) => p.classroomId === classroom.id && p.status !== 'cancelled')
+      ).slice(0, 40),
+      roleWork: rw.roleWorkSettings(classroom),
       shopItems,
       purchases,
       transactions,
@@ -715,6 +722,7 @@ async function handleApi(req, res, urlObj) {
         todayDiaryCount,
         todayDoneCount,
         pendingPurchases: purchases.filter((p) => p.status === 'pending').length,
+        pendingTitleProposals: store.db.titleProposals.filter((p) => p.classroomId === classroom.id && p.status === 'pending').length,
         totalCirculation: activeStudents.reduce((acc, s) => acc + (s.balance || 0), 0),
         totalSavings: activeStudents.reduce((acc, s) => acc + (s.savingsBalance || 0), 0),
         totalClassXp: activeStudents.reduce((acc, s) => acc + (s.xp || 0), 0),
@@ -761,6 +769,7 @@ async function handleApi(req, res, urlObj) {
     if (body.missionGoalXp !== undefined) classroom.missionGoalXp = Math.max(100, Number(body.missionGoalXp) || 1000);
     if (body.todayNotice !== undefined) classroom.todayNotice = String(body.todayNotice).trim();
     adv.applyAdvancedSettings(classroom, body);
+    rw.applyRoleWorkSettings(classroom, body);
     store.save();
     broadcast(classroom.id, 'settings_updated');
     return sendJson(res, 200, { classroom });
@@ -858,19 +867,7 @@ async function handleApi(req, res, urlObj) {
     const classroom = getOwnedClassroom(auth.teacher, match[1]);
     if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
     const body = await readBody(req);
-    const title = String(body.title || '').trim();
-    if (!title) return sendJson(res, 400, { error: '역할 이름을 입력해 주세요.' });
-    const role = {
-      id: genId('role'),
-      classroomId: classroom.id,
-      title,
-      description: String(body.description || '').trim(),
-      salary: Math.max(0, Number(body.salary) || 50),
-      baseXp: Math.max(0, Number(body.baseXp) || 10),
-      capacity: Math.max(1, Number(body.capacity) || 2),
-      icon: String(body.icon || '⭐'),
-      isActive: true,
-    };
+    const role = rw.buildRole(classroom.id, body, genId); // 역할 도감에서 고른 업무 유형·할 일 목록까지
     store.db.roles.push(role);
     store.save();
     broadcast(classroom.id, 'roles_updated');
@@ -886,12 +883,7 @@ async function handleApi(req, res, urlObj) {
       return sendJson(res, 404, { error: '역할을 찾을 수 없습니다.' });
     }
     const body = await readBody(req);
-    if (body.title !== undefined) role.title = String(body.title).trim() || role.title;
-    if (body.description !== undefined) role.description = String(body.description).trim();
-    if (body.salary !== undefined) role.salary = Math.max(0, Number(body.salary) || 0);
-    if (body.baseXp !== undefined) role.baseXp = Math.max(0, Number(body.baseXp) || 0);
-    if (body.capacity !== undefined) role.capacity = Math.max(1, Number(body.capacity) || 1);
-    if (body.icon !== undefined) role.icon = String(body.icon);
+    rw.patchRole(role, body);
     store.save();
     broadcast(role.classroomId, 'roles_updated');
     return sendJson(res, 200, { role });
@@ -1156,45 +1148,27 @@ async function handleApi(req, res, urlObj) {
       return sendJson(res, 404, { error: '구매 요청을 찾을 수 없습니다.' });
     }
     const body = await readBody(req);
-    const action = body.action; // 'approve' | 'reject' | 'mark_used'
-    const student = store.db.students.find((s) => s.id === purchase.studentId);
-    const item = store.db.shopItems.find((i) => i.id === purchase.itemId);
-
-    if (action === 'approve') {
-      if (purchase.status !== 'pending') return sendJson(res, 409, { error: '이미 처리된 요청입니다.' });
-      if (!student || student.balance < purchase.priceSnapshot) {
-        return sendJson(res, 400, { error: '학생의 보유 위드가 부족해서 승인할 수 없어요.' });
-      }
-      if (item && item.stock <= 0) {
-        return sendJson(res, 400, { error: '상품 재고가 부족해요.' });
-      }
-      store.addTransaction(
-        purchase.classroomId,
-        purchase.studentId,
-        'shop',
-        -purchase.priceSnapshot,
-        `상점 구매: ${purchase.itemName}`,
-        auth.teacher.id,
-        purchase.id
-      );
-      if (item && item.stock < 99) item.stock = Math.max(0, item.stock - 1);
-      adv.grantApprovedPurchase(student, purchase); // 꾸미기는 바로 착용, 칭호는 바로 달기
-      purchase.status = 'approved';
-      purchase.processedAt = new Date().toISOString();
-    } else if (action === 'reject') {
-      if (purchase.status !== 'pending') return sendJson(res, 409, { error: '이미 처리된 요청입니다.' });
-      purchase.status = 'rejected';
-      purchase.processedAt = new Date().toISOString();
-    } else if (action === 'mark_used') {
-      if (purchase.status !== 'approved') return sendJson(res, 409, { error: '승인된 쿠폰·매점 물건만 완료 처리할 수 있어요.' });
-      purchase.status = 'used';
-      purchase.processedAt = new Date().toISOString();
-    } else {
-      return sendJson(res, 400, { error: '올바르지 않은 처리 명령입니다.' });
-    }
+    // 'approve' | 'reject' | 'mark_used' — 학생 상인과 같은 규칙 (roleWork.js)
+    rw.processPurchase(store.db, advCtx, purchase, body.action, { id: auth.teacher.id });
     store.save();
     broadcast(purchase.classroomId, 'shop_updated');
     return sendJson(res, 200, { purchase });
+  }
+
+  // --- v1.4 학생 칭호 제안 처리 (규칙은 roleWork.js) ---
+  match = pathname.match(/^\/api\/teacher\/title-proposals\/([^/]+)\/process$/);
+  if (method === 'POST' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const proposal = store.db.titleProposals.find((p) => p.id === match[1]);
+    if (!proposal || !getOwnedClassroom(auth.teacher, proposal.classroomId)) {
+      return sendJson(res, 404, { error: '칭호 제안을 찾을 수 없습니다.' });
+    }
+    const body = await readBody(req);
+    const result = rw.processTitleProposal(store.db, genId, proposal, body);
+    store.save();
+    broadcast(proposal.classroomId, 'shop_updated');
+    return sendJson(res, 200, result);
   }
 
   // --- Teacher Bank Interest ---
@@ -1413,7 +1387,8 @@ async function handleApi(req, res, urlObj) {
     if (!auth) return;
     const { student, classroom } = auth;
     const today = todayLocal();
-    const role = store.db.roles.find((r) => r.id === student.roleId && r.isActive) || null;
+    const rawRole = store.db.roles.find((r) => r.id === student.roleId && r.isActive) || null;
+    const role = rawRole ? rw.describeRoles([rawRole])[0] : null;
     const todayCheck = store.db.roleChecks.find((c) => c.studentId === student.id && c.date === today) || null;
     const myDiaries = store.db.diaries
       .filter((d) => d.studentId === student.id)
@@ -1456,10 +1431,16 @@ async function handleApi(req, res, urlObj) {
         allowStudentPinChange: classroom.allowStudentPinChange,
         todayNotice: classroom.todayNotice,
         ...adv.advancedSettings(classroom),
+        ...rw.roleWorkSettings(classroom),
       },
       student: store.sanitizeStudent(student, true),
       role,
       todayCheck,
+      work: rw.buildWorkView(store.db, classroom, student, today),
+      titleProposals: store.db.titleProposals
+        .filter((p) => p.studentId === student.id && p.status !== 'cancelled')
+        .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+        .slice(0, 10),
       todayDiary,
       diaries: myDiaries,
       transactions,
@@ -1505,6 +1486,48 @@ async function handleApi(req, res, urlObj) {
     store.save();
     broadcast(auth.classroom.id, 'economy_updated');
     return sendJson(res, 200, { transfer });
+  }
+
+  // --- v1.4 내 업무: 업무 보고 · 상인 계산대 · 칭호 제안 (규칙은 roleWork.js) ---
+  if (method === 'POST' && pathname === '/api/student/work/report') {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const body = await readBody(req);
+    const report = rw.submitRoleReport(store.db, genId, auth.classroom, auth.student, body, todayLocal());
+    store.save();
+    broadcast(auth.classroom.id, 'roles_updated');
+    return sendJson(res, 200, { report });
+  }
+
+  match = pathname.match(/^\/api\/student\/work\/purchases\/([^/]+)$/);
+  if (method === 'POST' && match) {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const body = await readBody(req);
+    const purchase = rw.merchantProcess(store.db, advCtx, auth.classroom, auth.student, match[1], body.action);
+    store.save();
+    broadcast(auth.classroom.id, 'shop_updated');
+    return sendJson(res, 200, { purchase });
+  }
+
+  if (method === 'POST' && pathname === '/api/student/title-proposals') {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const body = await readBody(req);
+    const proposal = rw.proposeTitle(store.db, genId, auth.classroom, auth.student, body);
+    store.save();
+    broadcast(auth.classroom.id, 'shop_updated');
+    return sendJson(res, 201, { proposal });
+  }
+
+  match = pathname.match(/^\/api\/student\/title-proposals\/([^/]+)\/cancel$/);
+  if (method === 'POST' && match) {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const proposal = rw.cancelTitleProposal(store.db, auth.student, match[1]);
+    store.save();
+    broadcast(auth.classroom.id, 'shop_updated');
+    return sendJson(res, 200, { proposal });
   }
 
   if (method === 'GET' && pathname === '/api/student/review') {

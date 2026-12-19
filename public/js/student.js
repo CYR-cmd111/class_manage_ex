@@ -3,6 +3,7 @@
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents } from './api.js';
 import { renderAvatarSvg, renderVillageTree, renderWithCoin, SPECIES_OPTIONS, COLOR_OPTIONS } from './avatars.js';
 import { showToast, openModal, closeModal, showLevelUpModal, setGradeBandTheme, txTypeLabel } from './components.js';
+import { renderWork, workTabBadge, renderTitleProposalBox, bindStudentWork } from './studentWork.js';
 import { SHOP_SECTIONS, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
 
 let sState = {
@@ -58,12 +59,12 @@ export async function renderStudentPortal(container, { presets, onLogout }) {
 // 학년군별 탭 이름: 고학년은 게임 메뉴처럼
 function tabLabels(band, terms) {
   if (band === 'high') {
-    return { home: '🗺️ 오늘의 퀘스트', wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
+    return { home: '🗺️ 오늘의 퀘스트', work: `⚒️ 나의 임무`, wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
   }
   if (band === 'mid') {
-    return { home: '🏠 오늘의 마을', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+    return { home: '🏠 오늘의 마을', work: '💼 내 업무', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
   }
-  return { home: '🏠 오늘의 마을', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+  return { home: '🏠 오늘의 마을', work: '🧹 내 역할', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
 }
 
 function paint(container, preset, onLogout, reload) {
@@ -77,6 +78,7 @@ function paint(container, preset, onLogout, reload) {
 
   let bodyHtml = '';
   if (sState.tab === 'home') bodyHtml = renderHome(preset, terms);
+  else if (sState.tab === 'work') bodyHtml = renderWork(sState.home, terms);
   else if (sState.tab === 'wallet') bodyHtml = renderWallet(preset, terms);
   else if (sState.tab === 'shop') bodyHtml = renderShop(preset, terms);
   else if (sState.tab === 'calendar') bodyHtml = renderCalendar(preset, terms);
@@ -143,6 +145,7 @@ function paint(container, preset, onLogout, reload) {
 
       <div class="tabs">
         <button class="tab-btn ${sState.tab === 'home' ? 'active' : ''}" data-s-tab="home">${esc(tabs.home)}</button>
+        <button class="tab-btn ${sState.tab === 'work' ? 'active' : ''}" data-s-tab="work">${esc(tabs.work)} ${workTabBadge(sState.home)}</button>
         <button class="tab-btn ${sState.tab === 'wallet' ? 'active' : ''}" data-s-tab="wallet">${esc(tabs.wallet)}</button>
         <button class="tab-btn ${sState.tab === 'shop' ? 'active' : ''}" data-s-tab="shop">${esc(tabs.shop)}</button>
         <button class="tab-btn ${sState.tab === 'calendar' ? 'active' : ''}" data-s-tab="calendar">
@@ -192,6 +195,8 @@ function renderHome(preset, terms) {
       ? `<span class="pill pill-rose">다음에 힘내요!</span>`
       : todayCheck?.status === 'absent'
       ? `<span class="pill pill-sky">결석(예외)</span>`
+      : sState.home.work?.report
+      ? `<span class="pill pill-lavender">보고 완료 📝</span>`
       : `<span class="pill pill-butter">오늘 역할 대기 중</span>`;
 
   return `
@@ -291,6 +296,7 @@ function renderHome(preset, terms) {
                     <span class="pill pill-mint">수행 시 +${role.baseXp} XP</span>
                     <span class="pill">급여일: ${esc(classroom.payDayLabel)}</span>
                   </div>
+                  <button type="button" class="btn btn-primary btn-sm btn-block mt-2" data-quick-tab="work">${esc(role.icon)} 내 업무 화면 열기 →</button>
                 </div>`
               : `<p class="text-muted">아직 역할이 정해지지 않았어요. 선생님께 말씀드려 볼까요?</p>`
           }
@@ -575,6 +581,8 @@ function renderShop(preset, terms) {
         .join('')}
     </div>
 
+    ${section.id === 'title' ? renderTitleProposalBox(sState.home) : ''}
+
     <div class="card">
       <h3 style="margin:0 0 10px;">📦 내 구매 요청 · 쿠폰함</h3>
       ${
@@ -813,6 +821,7 @@ function renderGrowth(preset) {
 }
 
 function bindStudentListeners(container, preset, terms, reload, repaint) {
+  bindStudentWork(container, sState.home, reload, repaint); // v1.4 내 업무 · 칭호 제안
   // Quick tab buttons
   container.querySelectorAll('[data-quick-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {

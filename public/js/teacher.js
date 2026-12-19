@@ -6,6 +6,16 @@ import { showToast, openModal, closeModal, copyText, setGradeBandTheme, txTypeLa
 import { SHOP_SECTIONS, SHOP_CATEGORY_LABELS, shopSectionOf, resolveEmotion } from './localPresets.js';
 import { parseStudentSheet, parseRoleSheet, guessSheetKind, AUTO_BOARDS } from './classFeatures.js';
 import { readSpreadsheet, buildXlsx, downloadBlob } from './xlsx.js';
+import {
+  renderRoleListCard,
+  renderReportBadge,
+  reportFor,
+  renderTitleProposalsCard,
+  renderQuickGiveCard,
+  renderRoleWorkSettings,
+  readRoleWorkSettings,
+  bindTeacherRoleWork,
+} from './teacherRoleWork.js';
 
 let tState = {
   teacher: null,
@@ -242,7 +252,7 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
   const cls = dash.classroom;
   const preset = tState.presets.gradePresets[cls.gradeBand] || tState.presets.gradePresets.mid;
   const pendingTransferCount = (dash.transfers || []).filter((t) => t.status === 'pending').length;
-  const pendingCount = dash.summary.pendingPurchases + pendingTransferCount;
+  const pendingCount = dash.summary.pendingPurchases + pendingTransferCount + (dash.summary.pendingTitleProposals || 0);
   const alertCount = dash.attentionAlerts.length;
   const joinUrl = getStudentJoinUrl(cls.classCode);
 
@@ -363,6 +373,8 @@ function renderHomeTab(dash, preset, joinUrl) {
         <div class="kpi-label">시중 유통 위드 총량</div>
       </div>
     </div>
+
+    ${renderQuickGiveCard(dash)}
 
     <div class="grid grid-2">
       <div class="card card-alert">
@@ -500,11 +512,12 @@ function renderStudentsTab(dash, preset) {
 }
 
 function renderEconomyTab(dash, preset) {
+  const shopWaiting = dash.summary.pendingPurchases + (dash.summary.pendingTitleProposals || 0);
   const subs = [
     { id: 'roles', label: '🧹 1인 1역 & 체크' },
     { id: 'settle', label: '💸 급여 정산' },
     { id: 'reward', label: '🎁 수시 위드·XP / 통장로그' },
-    { id: 'shop', label: `🛍️ 가게 & 은행 ${dash.summary.pendingPurchases ? `(${dash.summary.pendingPurchases})` : ''}` },
+    { id: 'shop', label: `🛍️ 가게 & 은행 ${shopWaiting ? `(${shopWaiting})` : ''}` },
   ];
   const pendingTransfers = (dash.transfers || []).filter((t) => t.status === 'pending').length;
   if (dash.advanced?.enableTransfer || (dash.transfers || []).length) {
@@ -534,33 +547,13 @@ function renderEconRoles(dash, preset) {
   const activeStudents = dash.students.filter((s) => s.status === 'active');
   return `
     <div class="grid grid-2">
-      <div class="card">
-        <div class="flex-between mb-2">
-          <h3 style="margin:0;">${esc(preset.terms.role)} 목록</h3>
-          <button class="btn btn-primary btn-sm" id="add-role-btn">+ 역할 추가</button>
-        </div>
-        <div class="stack">
-          ${dash.roles
-            .map(
-              (r) => `
-            <div class="list-row">
-              <div>
-                <div class="font-bold">${esc(r.icon)} ${esc(r.title)}</div>
-                <div class="small text-muted">${esc(r.description)} · 급여 <b>${formatNum(r.salary)} 위드</b> · +${r.baseXp} XP</div>
-              </div>
-              <button class="btn btn-danger btn-sm" data-del-role="${esc(r.id)}">삭제</button>
-            </div>
-          `
-            )
-            .join('')}
-        </div>
-      </div>
+      ${renderRoleListCard(dash, preset)}
 
       <div class="card card-mint">
         <div class="flex-between mb-2">
           <div>
             <h3 style="margin:0;">오늘 역할 수행 체크</h3>
-            <p class="small text-muted" style="margin:2px 0 0;">완료 체크 시 XP 자동 지급 (중복 방지 · 결석은 예외 처리)</p>
+            <p class="small text-muted" style="margin:2px 0 0;">완료 체크 시 XP 자동 지급 (중복 방지 · 결석은 예외 처리) · 📝 = 학생이 스스로 업무 보고</p>
           </div>
           <input type="date" class="input" style="width:auto;min-height:38px;padding:4px 10px;" id="check-date-input" value="${esc(tState.checkDate || dash.today)}" />
         </div>
@@ -573,7 +566,7 @@ function renderEconRoles(dash, preset) {
               <div class="list-row">
                 <div>
                   <div class="font-bold">${s.number}번 ${esc(s.name)}</div>
-                  <div class="small text-muted">${role ? `${esc(role.icon)} ${esc(role.title)}` : '미배정'}</div>
+                  <div class="small text-muted">${role ? `${esc(role.icon)} ${esc(role.title)}` : '미배정'} ${renderReportBadge(dash, s.id, tState.checkDate || dash.today)}</div>
                 </div>
                 <div class="check-group">
                   <button type="button" class="check-pill ${cur === 'done' ? 'active-done' : ''}" data-chk-stu="${esc(s.id)}" data-chk-val="done">완료</button>
@@ -586,7 +579,10 @@ function renderEconRoles(dash, preset) {
             .join('')}
         </div>
         <div class="flex-between mt-3">
-          <button class="btn btn-ghost btn-sm" id="chk-all-done-btn">전체 완료 선택</button>
+          <div class="flex" style="gap:6px;">
+            <button class="btn btn-ghost btn-sm" id="chk-all-done-btn">전체 완료 선택</button>
+            <button class="btn btn-ghost btn-sm" id="chk-reported-btn" title="업무 보고한 학생은 완료, 안 한 학생은 미수행 (결석은 그대로)">📝 보고한 학생만 완료</button>
+          </div>
           <button class="btn btn-mint" id="save-role-checks-btn">✅ 일일 체크 저장 & XP 지급</button>
         </div>
       </div>
@@ -744,6 +740,7 @@ function renderEconShop(dash, preset) {
   const sectionItems = dash.shopItems.filter((i) => section.categories.includes(i.category));
 
   return `
+    ${renderTitleProposalsCard(dash)}
     <div class="grid grid-2 mb-3">
       <div class="card card-economy">
         <h3 style="margin:0 0 10px;">⏳ 승인 대기 중인 구매 요청 (${pending.length})</h3>
@@ -757,7 +754,7 @@ function renderEconShop(dash, preset) {
                   <div class="list-row">
                     <div>
                       <div class="font-bold">${esc(p.icon)} ${esc(p.itemName)} <span class="pill">${esc(shopSectionOf(p.category).label)}</span></div>
-                      <div class="small text-muted">${stu ? `${stu.number}번 ${esc(stu.name)} (잔액 ${formatNum(stu.balance)} 위드)` : ''} · 가격 ${formatNum(p.priceSnapshot)} 위드</div>
+                      <div class="small text-muted">${stu ? `${stu.number}번 ${esc(stu.name)} (잔액 ${formatNum(stu.balance)} 위드)` : ''} · 가격 ${formatNum(p.priceSnapshot)} 위드${['snack', 'coupon', 'privilege'].includes(p.category) && dash.roles.some((r) => r.kind === 'merchant') ? ' · 🏪 상인도 처리 가능' : ''}</div>
                     </div>
                     <div class="flex" style="gap:6px;">
                       <button class="btn btn-mint btn-sm" data-proc-pur="${esc(p.id)}" data-proc-act="approve">승인</button>
@@ -1135,6 +1132,7 @@ function renderSettingsTab(dash, preset) {
             </label>
           </div>
           <p class="small text-soft" style="margin:0;">신용등급은 최근 30일 <b>역할 성실도·저축 습관·약속 지키기</b>로 정해지고, 학생 본인과 선생님만 볼 수 있어요. A등급은 저축 이자 +2%p, B등급은 +1%p를 더 받아요.</p>
+          ${renderRoleWorkSettings(dash)}
           <button type="submit" class="btn btn-primary">설정 저장하기</button>
         </form>
       </div>
@@ -1565,42 +1563,8 @@ function bindTabListeners(container, dash, preset, reload) {
     });
   });
 
-  // Roles CRUD
-  container.querySelector('#add-role-btn')?.addEventListener('click', () => {
-    const m = openModal(`
-      <h3 style="margin:0 0 12px;">+ 새 ${esc(preset.terms.role)} 추가</h3>
-      <form id="add-role-form" class="stack">
-        <div class="grid grid-2">
-          <div class="field"><label>직업명</label><input name="title" class="input" placeholder="예: 에너지 지킴이" required /></div>
-          <div class="field"><label>아이콘 이모지</label><input name="icon" class="input" value="⭐" /></div>
-        </div>
-        <div class="field"><label>하는 일 설명</label><input name="description" class="input" placeholder="예: 쉬는 시간 불을 꺼요" /></div>
-        <div class="grid grid-2">
-          <div class="field"><label>기본 급여 (위드)</label><input name="salary" type="number" class="input" value="80" /></div>
-          <div class="field"><label>일일 수행 XP</label><input name="baseXp" type="number" class="input" value="10" /></div>
-        </div>
-        <button type="submit" class="btn btn-primary">추가하기</button>
-      </form>
-    `);
-    m.querySelector('#add-role-form').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      await api(`/api/teacher/classrooms/${cls.id}/roles`, {
-        method: 'POST',
-        body: Object.fromEntries(new FormData(e.target).entries()),
-      });
-      closeModal();
-      showToast('역할이 추가되었어요!', 'mint');
-      reload();
-    });
-  });
-
-  container.querySelectorAll('[data-del-role]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      await api(`/api/teacher/roles/${btn.getAttribute('data-del-role')}`, { method: 'DELETE' });
-      showToast('역할을 삭제했어요.');
-      reload();
-    });
-  });
+  // Roles: 역할 도감 · 칭호 제안 · 빠른 위드 지급 (teacherRoleWork.js)
+  bindTeacherRoleWork(container, dash, reload);
 
   container.querySelector('#check-date-input')?.addEventListener('change', (e) => {
     tState.checkDate = e.target.value;
@@ -1625,6 +1589,20 @@ function bindTabListeners(container, dash, preset, reload) {
         p.className = `check-pill ${p.getAttribute('data-chk-val') === 'done' ? 'active-done' : ''}`;
       });
     });
+  });
+  container.querySelector('#chk-reported-btn')?.addEventListener('click', () => {
+    const date = container.querySelector('#check-date-input')?.value || dash.today;
+    let n = 0;
+    Object.keys(tState.checkDraft).forEach((sid) => {
+      if (tState.checkDraft[sid] === 'absent') return;
+      const val = reportFor(dash, sid, date) ? 'done' : 'missed';
+      if (val === 'done') n += 1;
+      tState.checkDraft[sid] = val;
+      container.querySelectorAll(`[data-chk-stu="${sid}"]`).forEach((p) => {
+        p.className = `check-pill ${p.getAttribute('data-chk-val') === val ? `active-${val}` : ''}`;
+      });
+    });
+    showToast(`보고한 ${n}명은 완료, 나머지는 미수행으로 골랐어요. 저장을 눌러야 반영돼요.`, 'default', 3200);
   });
   container.querySelector('#save-role-checks-btn')?.addEventListener('click', async () => {
     const checks = Object.entries(tState.checkDraft).map(([studentId, status]) => ({ studentId, status }));
@@ -1846,6 +1824,7 @@ function bindTabListeners(container, dash, preset, reload) {
         transferNeedsApproval: f.transferNeedsApproval.checked,
         transferDailyLimit: Number(f.transferDailyLimit.value || 100),
         enableCredit: f.enableCredit.checked,
+        ...readRoleWorkSettings(f),
       },
     });
     showToast('학급 설정이 저장되었어요! 학년군 프리셋도 바로 반영됐어요.', 'mint', 3000);
