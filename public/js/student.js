@@ -360,8 +360,8 @@ function renderWallet(preset, terms) {
                         .slice(0, 6)
                         .map(
                           (l) => `<div class="flex-between small">
-                            <span>${l.type === 'deposit' ? '저축 입금' : l.type === 'interest' ? '✨ 이자 지급' : '저축 출금'} (${formatDateTime(l.createdAt)})</span>
-                            <span class="font-bold">${l.type === 'withdraw' ? '-' : '+'}${formatNum(l.amount)} 위드</span>
+                            <span>${l.type === 'deposit' ? '저축 입금' : l.type === 'interest' ? '✨ 이자 지급' : l.type === 'reset' ? '🎬 시즌 마무리' : '저축 출금'} (${formatDateTime(l.createdAt)})</span>
+                            <span class="font-bold">${l.type === 'withdraw' || l.type === 'reset' ? '-' : '+'}${formatNum(l.amount)} 위드</span>
                           </div>`
                         )
                         .join('')}
@@ -372,7 +372,88 @@ function renderWallet(preset, terms) {
           : ''
       }
     </div>
+    ${renderTransferAndCredit()}
   `;
+}
+
+function renderTransferAndCredit() {
+  const { classroom, student, classmates = [], transfers = [], credit } = sState.home;
+  const showTransfer = classroom.enableTransfer || transfers.length;
+  if (!showTransfer && !credit) return '';
+  const statusPill = {
+    pending: '<span class="pill pill-butter">선생님 확인 중</span>',
+    completed: '<span class="pill pill-mint">완료</span>',
+    rejected: '<span class="pill pill-rose">반려됨</span>',
+    canceled: '<span class="pill">취소함</span>',
+  };
+  const transferCard = showTransfer
+    ? `<div class="card card-economy">
+        <h3 style="margin:0 0 6px;">🤝 친구에게 위드 보내기</h3>
+        ${
+          classroom.enableTransfer
+            ? `<p class="small text-muted" style="margin:0 0 12px;">하루에 <b>${formatNum(classroom.transferDailyLimit)} 위드</b>까지 보낼 수 있어요.${classroom.transferNeedsApproval ? ' 선생님이 확인하면 친구 통장으로 옮겨져요.' : ''}</p>
+              <form id="transfer-form" class="stack">
+                <div class="field">
+                  <label for="trf-to">받는 친구</label>
+                  <select id="trf-to" class="select" required>
+                    <option value="">친구를 골라 주세요</option>
+                    ${classmates.map((c) => `<option value="${esc(c.id)}">${c.number}번 ${esc(c.name)}</option>`).join('')}
+                  </select>
+                </div>
+                <div class="grid grid-2">
+                  <div class="field"><label for="trf-amount">금액 (위드)</label><input id="trf-amount" type="number" min="1" class="input" placeholder="예: 20" required /></div>
+                  <div class="field"><label for="trf-memo">한마디 (선택)</label><input id="trf-memo" class="input" maxlength="40" placeholder="예: 연필 고마워!" /></div>
+                </div>
+                <button type="submit" class="btn btn-primary">보내기</button>
+              </form>`
+            : `<p class="small text-muted">지금은 송금 기능이 꺼져 있어요.</p>`
+        }
+        ${
+          transfers.length
+            ? `<div class="mt-3"><div class="small font-bold text-muted mb-2">최근 송금</div><div class="stack" style="gap:6px;">
+              ${transfers
+                .slice(0, 8)
+                .map((t) => {
+                  const sent = t.fromStudentId === student.id;
+                  return `<div class="list-row">
+                    <div class="small">
+                      <div class="font-bold">${sent ? `➡️ ${esc(t.to.name)}에게` : `⬅️ ${esc(t.from.name)}에게서`} ${formatNum(t.amount)} 위드 ${statusPill[t.status] || ''}</div>
+                      <div class="text-soft">${t.memo ? `“${esc(t.memo)}” · ` : ''}${formatDateTime(t.createdAt)}</div>
+                    </div>
+                    ${sent && t.status === 'pending' ? `<button class="btn btn-ghost btn-sm" data-cancel-trf="${esc(t.id)}">취소</button>` : ''}
+                  </div>`;
+                })
+                .join('')}
+            </div></div>`
+            : ''
+        }
+      </div>`
+    : '';
+  const creditCard = credit
+    ? `<div class="card card-mint">
+        <h3 style="margin:0 0 6px;">🌟 나의 신용등급</h3>
+        <p class="small text-muted" style="margin:0 0 12px;">최근 30일 동안의 생활 습관으로 정해져요. 나와 선생님만 볼 수 있어요.</p>
+        <div class="flex mb-3" style="gap:14px;">
+          <div style="font-size:3rem;font-weight:900;color:var(--mint-dark);line-height:1;">${esc(credit.grade)}</div>
+          <div>
+            <div class="font-bold">${esc(credit.label)} · ${credit.score}점</div>
+            <div class="small text-muted">${credit.interestBonus ? `저축 이자를 <b>+${credit.interestBonus}%p</b> 더 받아요!` : 'A·B등급이 되면 저축 이자를 더 받아요.'}</div>
+          </div>
+        </div>
+        <div class="stack" style="gap:10px;">
+          ${credit.parts
+            .map(
+              (pt) => `<div>
+                <div class="flex-between small"><span class="font-bold">${esc(pt.label)}</span><span>${pt.points} / ${pt.max}</span></div>
+                <div class="progress-track" style="margin:4px 0;"><div class="progress-fill" style="width:${Math.round((pt.points / pt.max) * 100)}%;"></div></div>
+                <div class="small text-soft">${esc(pt.detail)} · ${esc(pt.tip)}</div>
+              </div>`
+            )
+            .join('')}
+        </div>
+      </div>`
+    : '';
+  return `<div class="grid ${transferCard && creditCard ? 'grid-2' : ''} mt-3">${transferCard}${creditCard}</div>`;
 }
 
 function renderShop(preset, terms) {
@@ -491,6 +572,9 @@ function renderCalendar(preset) {
         ${cells.join('')}
       </div>
       <p class="small text-soft text-center mt-2" style="margin-bottom:0;">색칠된 날짜를 누르면 그날 쓴 내 일기와 선생님 답글을 볼 수 있어요!</p>
+      <div class="text-center mt-3">
+        <button type="button" class="btn btn-lavender" id="open-review-btn">🌈 ${month + 1}월 마음 회고 카드 보기</button>
+      </div>
     </div>
   `;
 }
@@ -604,6 +688,25 @@ function renderGrowth(preset) {
         </div>
 
         ${
+          (sState.home.seasonRecords || []).length
+            ? `<div class="card card-economy">
+                <h3 style="margin:0 0 10px;">🏆 지난 시즌 나의 기록</h3>
+                <div class="stack">
+                  ${sState.home.seasonRecords
+                    .map(
+                      (r) => `<div class="card-soft">
+                        <div class="font-bold">${esc(r.seasonName)} <span class="pill pill-mint">Lv.${r.level}</span> <span class="pill">${esc(r.title)}</span></div>
+                        <div class="small text-muted mt-1">XP ${formatNum(r.xp)} · 감정일기 ${r.diaryCount}편 · 역할 완료 ${r.roleDone}회 · 위드 ${formatNum(r.balance)}${r.savings ? ` (저축 ${formatNum(r.savings)})` : ''}</div>
+                        ${r.badges.length ? `<div class="mt-1">${r.badges.map((b) => `<span title="${esc(b.name)}" style="font-size:1.2rem;">${b.icon}</span>`).join(' ')}</div>` : ''}
+                      </div>`
+                    )
+                    .join('')}
+                </div>
+              </div>`
+            : ''
+        }
+
+        ${
           classroom.allowStudentPinChange
             ? `<div class="card">
                 <h3 style="margin:0 0 8px;">🔑 내 비밀번호 바꾸기 (4자리 숫자)</h3>
@@ -713,6 +816,44 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
       });
       showToast(savType === 'deposit' ? '저축했어요! 🐷' : '통장으로 찾았어요!', 'mint');
       reload();
+    } catch (err) {
+      showToast(err.message, 'peach');
+    }
+  });
+
+  // Phase 3: 송금 · 회고 카드
+  container.querySelector('#transfer-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api('/api/student/transfers', {
+        method: 'POST',
+        body: {
+          toStudentId: container.querySelector('#trf-to').value,
+          amount: Number(container.querySelector('#trf-amount').value),
+          memo: container.querySelector('#trf-memo').value.trim(),
+        },
+      });
+      showToast(res.transfer.status === 'completed' ? '친구에게 위드를 보냈어요! 🤝' : '송금 신청을 보냈어요! 선생님이 확인하면 옮겨져요.', 'mint', 3200);
+      reload();
+    } catch (err) {
+      showToast(err.message, 'peach');
+    }
+  });
+  container.querySelectorAll('[data-cancel-trf]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await api(`/api/student/transfers/${btn.getAttribute('data-cancel-trf')}/cancel`, { method: 'POST' });
+        showToast('송금 신청을 취소했어요.', 'mint');
+        reload();
+      } catch (err) {
+        showToast(err.message, 'peach');
+      }
+    });
+  });
+  container.querySelector('#open-review-btn')?.addEventListener('click', async () => {
+    const month = `${sState.calYear}-${String(sState.calMonth + 1).padStart(2, '0')}`;
+    try {
+      openReviewModal(await api(`/api/student/review?month=${month}`));
     } catch (err) {
       showToast(err.message, 'peach');
     }
@@ -832,4 +973,47 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
       showToast(err.message, 'peach');
     }
   });
+}
+
+function openReviewModal(r) {
+  const [y, m] = r.month.split('-');
+  openModal(
+    `
+    <div class="text-center mb-3">
+      <div style="font-size:2rem;">🌈</div>
+      <h2 style="margin:4px 0;">${y}년 ${Number(m)}월 나의 마음 회고 카드</h2>
+      <div class="small text-muted">${esc(r.studentName)} · Lv.${r.level} ${esc(r.title)}</div>
+    </div>
+    <div class="grid grid-4 mb-3" style="gap:10px;">
+      <div class="kpi-card"><div class="kpi-value">${r.diaryCount}<span class="small">/${r.possibleDays}일</span></div><div class="kpi-label">감정일기</div></div>
+      <div class="kpi-card"><div class="kpi-value">${r.longestStreak}일</div><div class="kpi-label">가장 긴 연속 기록</div></div>
+      <div class="kpi-card"><div class="kpi-value">+${formatNum(r.xpTotal)}</div><div class="kpi-label">이번 달 XP</div></div>
+      <div class="kpi-card"><div class="kpi-value">${r.repliesReceived}개</div><div class="kpi-label">선생님 답글</div></div>
+    </div>
+    <div class="card-soft mb-2">
+      <div class="small font-bold text-muted mb-2">이번 달 가장 많이 느낀 감정</div>
+      ${
+        r.topEmotions.length
+          ? `<div class="flex-wrap">${r.topEmotions.map((e) => `<span class="pill" style="background:${e.color};border-color:transparent;color:#3d352e;">${e.emoji} ${esc(e.label)} ${e.count}번</span>`).join('')}</div>`
+          : '<div class="small text-muted">이번 달에는 아직 기록이 없어요.</div>'
+      }
+    </div>
+    ${
+      r.warmSentences.length
+        ? `<div class="card-soft mb-2" style="background:#fffdf4;border-color:#f3dea0;">
+            <div class="small font-bold text-muted mb-2">💛 내가 쓴 따뜻한 문장</div>
+            ${r.warmSentences.map((w) => `<div class="mb-2">“${esc(w.text)}” <span class="small text-soft">${esc(w.date.slice(5))}</span></div>`).join('')}
+          </div>`
+        : ''
+    }
+    <div class="card-soft mb-2">
+      <div class="small font-bold text-muted mb-2">✨ 이렇게 성장했어요</div>
+      <div class="small">감정일기 +${formatNum(r.xpBy.diary)} XP · 1인 1역 +${formatNum(r.xpBy.role)} XP (완료 ${r.roleDone}회) · 칭찬 +${formatNum(r.xpBy.praise)} XP</div>
+      ${r.strengths.length ? `<div class="small mt-1">칭찬받은 강점: ${r.strengths.map((x) => `${x.emoji} ${esc(x.label)}`).join(' · ')}</div>` : ''}
+    </div>
+    <p class="text-center font-bold" style="margin:14px 0;">${esc(r.cheer)}</p>
+    <div class="text-center"><button class="btn btn-lavender btn-sm" onclick="document.getElementById('wv-modal-backdrop').click()">닫기</button></div>
+  `,
+    { wide: true }
+  );
 }

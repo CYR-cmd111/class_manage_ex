@@ -1,6 +1,6 @@
 // 교사 관리 센터: 학급 생성(학년군 저/중/고 선택), 명부, 경제/1인1역/상점/은행, 감정일기, 설정, 백업
 
-import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents } from './api.js';
+import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents, triggerExportDownload } from './api.js';
 import { renderAvatarSvg, renderVillageTree, renderWithCoin } from './avatars.js';
 import { showToast, openModal, closeModal, copyText, setGradeBandTheme, txTypeLabel } from './components.js';
 
@@ -11,7 +11,7 @@ let tState = {
   activeClassroomId: null,
   dashboard: null,
   tab: 'home', // home | students | economy | diaries | settings
-  econSub: 'roles', // roles | settle | reward | shop
+  econSub: 'roles', // roles | settle | reward | shop | transfer
   diaryFilterDate: '',
   diaryFilterStudent: '',
   checkDraft: {}, // studentId -> 'done'|'missed'|'absent'
@@ -237,7 +237,8 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
   const dash = tState.dashboard;
   const cls = dash.classroom;
   const preset = tState.presets.gradePresets[cls.gradeBand] || tState.presets.gradePresets.mid;
-  const pendingCount = dash.summary.pendingPurchases;
+  const pendingTransferCount = (dash.transfers || []).filter((t) => t.status === 'pending').length;
+  const pendingCount = dash.summary.pendingPurchases + pendingTransferCount;
   const alertCount = dash.attentionAlerts.length;
   const joinUrl = getStudentJoinUrl(cls.classCode);
 
@@ -424,6 +425,7 @@ function renderStudentsTab(dash, preset) {
         <p class="small text-muted" style="margin:4px 0 0;">비밀번호는 전 학년 <b>4자리 숫자</b>로 통일되어 있으며, 분실 시 언제든 초기화할 수 있어요.</p>
       </div>
       <div class="flex-wrap">
+        <button class="btn btn-sky btn-sm" id="print-all-reports-btn" title="감정일기 내용은 빼고 성장·경제 습관만 담아요">📄 학부모 리포트 (전체)</button>
         <button class="btn btn-ghost btn-sm" id="add-bulk-stu-btn">📋 명단 일괄 추가</button>
         <button class="btn btn-primary btn-sm" id="add-one-stu-btn">+ 학생 1명 추가</button>
       </div>
@@ -440,6 +442,7 @@ function renderStudentsTab(dash, preset) {
               <th>보유 위드</th>
               <th>저축</th>
               <th>일기 연속</th>
+              ${dash.advanced?.enableCredit ? '<th>신용</th>' : ''}
               <th>관리</th>
             </tr>
           </thead>
@@ -467,8 +470,10 @@ function renderStudentsTab(dash, preset) {
                 <td class="font-bold">${formatNum(s.balance)} 위드</td>
                 <td class="text-muted">${formatNum(s.savingsBalance)} 위드</td>
                 <td>🔥 ${s.streakCount}일</td>
+                ${dash.advanced?.enableCredit ? `<td>${renderCreditPill(dash.credits?.[s.id])}</td>` : ''}
                 <td>
                   <div class="flex-wrap" style="gap:6px;">
+                    <button class="btn btn-ghost btn-sm" data-report-stu="${esc(s.id)}" data-stu-name="${esc(s.name)}">📄 리포트</button>
                     <button class="btn btn-ghost btn-sm" data-reset-pin="${esc(s.id)}" data-stu-name="${esc(s.name)}">🔑 비번</button>
                     <button class="btn btn-ghost btn-sm" data-toggle-status="${esc(s.id)}" data-cur-status="${s.status}">
                       ${s.status === 'active' ? '전출/숨김' : '복구'}
@@ -493,11 +498,17 @@ function renderEconomyTab(dash, preset) {
     { id: 'reward', label: '🎁 수시 위드·XP / 통장로그' },
     { id: 'shop', label: `🛍️ 상점 & 은행 ${dash.summary.pendingPurchases ? `(${dash.summary.pendingPurchases})` : ''}` },
   ];
+  const pendingTransfers = (dash.transfers || []).filter((t) => t.status === 'pending').length;
+  if (dash.advanced?.enableTransfer || (dash.transfers || []).length) {
+    subs.push({ id: 'transfer', label: `🤝 친구 송금 ${pendingTransfers ? `(${pendingTransfers})` : ''}` });
+  }
+  if (tState.econSub === 'transfer' && !subs.some((x) => x.id === 'transfer')) tState.econSub = 'roles';
   let subHtml = '';
   if (tState.econSub === 'roles') subHtml = renderEconRoles(dash, preset);
   else if (tState.econSub === 'settle') subHtml = renderEconSettle(dash);
   else if (tState.econSub === 'reward') subHtml = renderEconReward(dash, preset);
   else if (tState.econSub === 'shop') subHtml = renderEconShop(dash, preset);
+  else if (tState.econSub === 'transfer') subHtml = renderEconTransfer(dash);
 
   return `
     <div class="flex-wrap mb-3">
@@ -816,6 +827,75 @@ function renderEconShop(dash, preset) {
   `;
 }
 
+function renderCreditPill(credit) {
+  if (!credit) return '<span class="small text-soft">-</span>';
+  const cls = { A: 'pill-mint', B: 'pill-sky', C: 'pill-butter', D: 'pill-rose' }[credit.grade] || '';
+  return `<span class="pill ${cls}" title="${esc(credit.label)} · ${credit.score}점">${credit.grade}</span>`;
+}
+
+function renderEconTransfer(dash) {
+  const a = dash.advanced || {};
+  const list = dash.transfers || [];
+  const pending = list.filter((t) => t.status === 'pending');
+  const history = list.filter((t) => t.status !== 'pending').slice(0, 30);
+  const statusPill = {
+    completed: '<span class="pill pill-mint">완료</span>',
+    rejected: '<span class="pill pill-rose">반려</span>',
+    canceled: '<span class="pill">학생 취소</span>',
+  };
+  const who = (t) => `${t.from.number}번 ${esc(t.from.name)} → ${t.to.number}번 ${esc(t.to.name)}`;
+  return `
+    <div class="grid grid-2">
+      <div class="card card-economy">
+        <h3 style="margin:0 0 6px;">⏳ 승인 대기 중인 친구 송금 (${pending.length})</h3>
+        <p class="small text-muted" style="margin:0 0 12px;">
+          ${a.enableTransfer ? '사용 중' : '<b>꺼짐</b> (학급 설정에서 켤 수 있어요)'} ·
+          ${a.transferNeedsApproval ? '선생님 승인 후 이체' : '승인 없이 바로 이체'} · 1인 하루 한도 <b>${formatNum(a.transferDailyLimit)} 위드</b>
+        </p>
+        ${
+          pending.length
+            ? `<div class="stack">${pending
+                .map((t) => {
+                  const sender = dash.students.find((s) => s.id === t.fromStudentId);
+                  return `
+                <div class="list-row">
+                  <div>
+                    <div class="font-bold">${who(t)}</div>
+                    <div class="small text-muted">${formatNum(t.amount)} 위드${t.memo ? ` · “${esc(t.memo)}”` : ''} · 보내는 학생 잔액 ${formatNum(sender?.balance || 0)} 위드 · ${formatDateTime(t.createdAt)}</div>
+                  </div>
+                  <div class="flex" style="gap:6px;">
+                    <button class="btn btn-mint btn-sm" data-proc-trf="${esc(t.id)}" data-proc-act="approve">승인</button>
+                    <button class="btn btn-danger btn-sm" data-proc-trf="${esc(t.id)}" data-proc-act="reject">반려</button>
+                  </div>
+                </div>`;
+                })
+                .join('')}</div>`
+            : '<p class="text-muted small">대기 중인 송금이 없어요.</p>'
+        }
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 10px;">📒 최근 송금 기록</h3>
+        ${
+          history.length
+            ? `<div class="stack" style="max-height:430px;overflow-y:auto;">${history
+                .map(
+                  (t) => `
+              <div class="list-row">
+                <div>
+                  <div class="font-bold small">${who(t)} ${statusPill[t.status] || ''}</div>
+                  <div class="small text-muted">${t.memo ? `“${esc(t.memo)}” · ` : ''}${formatDateTime(t.createdAt)}</div>
+                </div>
+                <span class="font-bold">${formatNum(t.amount)} 위드</span>
+              </div>`
+                )
+                .join('')}</div>`
+            : '<p class="text-muted small">아직 송금 기록이 없어요.</p>'
+        }
+      </div>
+    </div>
+  `;
+}
+
 function renderDiariesTab(dash, preset) {
   const emotionsMap = Object.fromEntries(preset.emotions.map((e) => [e.id, e]));
   const dist = dash.emotionDistribution;
@@ -997,6 +1077,26 @@ function renderSettingsTab(dash, preset) {
               <input name="classFundReward" class="input" value="${esc(cls.classFundReward || '')}" />
             </div>
           </div>
+          <div class="divider"></div>
+          <h4 style="margin:0;">🚀 심화 경제 기능</h4>
+          <div class="grid grid-2">
+            <label class="flex small font-bold" style="cursor:pointer;">
+              <input type="checkbox" name="enableTransfer" ${dash.advanced?.enableTransfer ? 'checked' : ''} style="width:18px;height:18px;" /> 학생 간 위드 송금 사용
+            </label>
+            <label class="flex small font-bold" style="cursor:pointer;">
+              <input type="checkbox" name="transferNeedsApproval" ${dash.advanced?.transferNeedsApproval ? 'checked' : ''} style="width:18px;height:18px;" /> 송금은 선생님 승인 후 이체
+            </label>
+          </div>
+          <div class="grid grid-2">
+            <div class="field">
+              <label>1인 하루 송금 한도 (위드)</label>
+              <input name="transferDailyLimit" type="number" min="1" class="input" value="${dash.advanced?.transferDailyLimit ?? 100}" />
+            </div>
+            <label class="flex small font-bold" style="cursor:pointer;align-self:end;min-height:44px;">
+              <input type="checkbox" name="enableCredit" ${dash.advanced?.enableCredit ? 'checked' : ''} style="width:18px;height:18px;" /> 신용등급(A~D) 사용
+            </label>
+          </div>
+          <p class="small text-soft" style="margin:0;">신용등급은 최근 30일 <b>역할 성실도·저축 습관·약속 지키기</b>로 정해지고, 학생 본인과 선생님만 볼 수 있어요. A등급은 저축 이자 +2%p, B등급은 +1%p를 더 받아요.</p>
           <button type="submit" class="btn btn-primary">설정 저장하기</button>
         </form>
       </div>
@@ -1006,10 +1106,11 @@ function renderSettingsTab(dash, preset) {
           <h3 style="margin:0 0 8px;">💾 데이터 백업 & 내보내기</h3>
           <p class="small text-muted" style="margin:0 0 14px;">학생 현황표(CSV/엑셀)나 전체 학급 데이터(JSON)를 언제든 내려받을 수 있어요.</p>
           <div class="flex-wrap">
-            <a class="btn btn-mint btn-sm" href="/api/teacher/classrooms/${esc(cls.id)}/export/csv" target="_blank">📊 CSV 다운로드</a>
-            <a class="btn btn-sky btn-sm" href="/api/teacher/classrooms/${esc(cls.id)}/export/json" target="_blank">📦 JSON 전체 백업</a>
+            <button type="button" class="btn btn-mint btn-sm" data-export="csv">📊 CSV 다운로드</button>
+            <button type="button" class="btn btn-sky btn-sm" data-export="json">📦 JSON 전체 백업</button>
           </div>
         </div>
+        ${renderSeasonCard(dash)}
         <div class="card card-soft">
           <h3 style="margin:0 0 8px;">현재 프리셋 정보</h3>
           <p class="small text-muted" style="margin:0;">
@@ -1024,8 +1125,263 @@ function renderSettingsTab(dash, preset) {
   `;
 }
 
+function renderSeasonCard(dash) {
+  const a = dash.advanced || {};
+  const seasons = dash.seasons || [];
+  return `
+    <div class="card card-economy">
+      <h3 style="margin:0 0 8px;">🏆 시즌(학기) 마무리 & 명예의 전당</h3>
+      <p class="small text-muted" style="margin:0 0 12px;">
+        지금 시즌: <b>${esc(a.seasonName || '1학기')}</b> (${esc(String(a.seasonStartedAt || '').slice(0, 10))} 시작)<br/>
+        학기가 끝나면 모두의 기록을 명예의 전당에 보관하고, 원하면 위드·레벨을 새로 시작할 수 있어요. 순위는 만들지 않아요.
+      </p>
+      <button type="button" class="btn btn-primary btn-sm" id="close-season-btn">🎬 이번 시즌 마무리하기</button>
+      ${
+        seasons.length
+          ? `<div class="stack mt-3">${seasons
+              .map(
+                (x) => `
+            <div class="list-row">
+              <div>
+                <div class="font-bold">${esc(x.name)}</div>
+                <div class="small text-muted">${esc(String(x.startedAt).slice(0, 10))} ~ ${esc(String(x.endedAt).slice(0, 10))} · ${x.totals.studentCount}명 · 함께 모은 XP ${formatNum(x.totals.totalXp)} · 일기 ${formatNum(x.totals.diaryCount)}편</div>
+              </div>
+              <button type="button" class="btn btn-ghost btn-sm" data-view-season="${esc(x.id)}">기록 보기</button>
+            </div>`
+              )
+              .join('')}</div>`
+          : ''
+      }
+    </div>
+  `;
+}
+
+function monthLabel(month) {
+  const [y, m] = String(month).split('-');
+  return `${y}년 ${Number(m)}월`;
+}
+
+function renderReportPage(r, comment) {
+  const pct = r.diary.possibleDays ? Math.round((r.diary.daysWritten / r.diary.possibleDays) * 100) : 0;
+  return `
+    <section class="page">
+      <header>
+        <div class="brand">🏡 위드 빌리지 성장 리포트</div>
+        <div class="meta">${esc(r.className)} · ${esc(monthLabel(r.month))}</div>
+      </header>
+      <h1>${r.student.number}번 ${esc(r.student.name)} <span class="chip">${esc(r.title)}</span></h1>
+
+      <div class="grid">
+        <div class="box">
+          <h2>🌱 성장</h2>
+          <p class="big">Lv.${r.level}</p>
+          <p>이번 달 얻은 경험치 <b>${formatNum(r.monthXp)} XP</b> · 누적 ${formatNum(r.totalXp)} XP</p>
+          <p class="muted">경험치는 성실함의 기록이라 위드를 써도 줄어들지 않아요.</p>
+        </div>
+        <div class="box">
+          <h2>🧹 1인 1역</h2>
+          <p class="big">${r.role ? `${esc(r.role.icon)} ${esc(r.role.title)}` : '역할 미배정'}</p>
+          <p>완료 <b>${r.roleStats.done}</b>회 · 미수행 ${r.roleStats.missed}회 · 결석 ${r.roleStats.absent}회</p>
+          <p>${r.roleStats.rate === null ? '이번 달 체크 기록이 없어요.' : `수행률 <b>${r.roleStats.rate}%</b>`}</p>
+        </div>
+        <div class="box">
+          <h2>💰 경제 습관 (화폐: 위드)</h2>
+          <p>이번 달 번 위드 <b>${formatNum(r.economy.income)}</b> · 쓴 위드 <b>${formatNum(r.economy.spending)}</b></p>
+          <p>현재 잔액 <b>${formatNum(r.economy.balance)}</b>${r.economy.bankEnabled ? ` · 저축 <b>${formatNum(r.economy.savings)}</b>` : ''}</p>
+          ${r.credit ? `<p>신용등급 <b>${r.credit.grade}</b> (${esc(r.credit.label)})</p>` : ''}
+        </div>
+        <div class="box">
+          <h2>💜 마음 기록</h2>
+          <p class="big">${r.diary.daysWritten}일 / ${r.diary.possibleDays}일</p>
+          <p>이번 달 감정일기 참여율 <b>${pct}%</b></p>
+          <p class="muted">감정일기 내용과 감정 종류는 학생의 마음을 지키기 위해 담임교사만 봅니다.</p>
+        </div>
+      </div>
+
+      <div class="box">
+        <h2>⭐ 이번 달 칭찬받은 강점</h2>
+        <p>${r.strengths.length ? r.strengths.map((x) => `${x.emoji} ${esc(x.label)} (${x.count}회)`).join(' · ') : '이번 달은 기록된 칭찬 태그가 없어요.'}</p>
+        <h2 style="margin-top:12px;">🏅 모은 뱃지</h2>
+        <p>${r.badges.length ? r.badges.map((b) => `${b.icon} ${esc(b.name)}`).join(' · ') : '아직 모은 뱃지가 없어요.'}</p>
+      </div>
+
+      <div class="box comment">
+        <h2>✏️ 담임 선생님 한마디</h2>
+        <p>${comment ? esc(comment).replace(/\n/g, '<br/>') : '&nbsp;'}</p>
+      </div>
+    </section>`;
+}
+
+function openReportWindow(win, reports, comment) {
+  const css = `
+    *{box-sizing:border-box} body{font-family:'Pretendard','Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#3d352e;margin:0;background:#fdfaf4}
+    .toolbar{position:sticky;top:0;background:#fff;border-bottom:1px solid #eee;padding:10px 16px;display:flex;gap:10px;align-items:center}
+    .toolbar button{font:inherit;font-weight:800;padding:8px 16px;border-radius:999px;border:0;background:#ff9482;color:#fff;cursor:pointer}
+    .page{max-width:780px;margin:18px auto;background:#fff;border-radius:16px;padding:28px 32px;box-shadow:0 2px 10px rgba(0,0,0,.06)}
+    header{display:flex;justify-content:space-between;font-weight:800;color:#8a7f73;font-size:.9rem}
+    h1{margin:10px 0 16px;font-size:1.6rem} h2{margin:0 0 6px;font-size:1rem}
+    .chip{font-size:.85rem;background:#fff1c7;border-radius:999px;padding:3px 10px;vertical-align:middle}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:12px}
+    .box{border:1.5px solid #efe6d8;border-radius:12px;padding:12px 14px;margin-bottom:12px} .grid .box{margin:0}
+    .box p{margin:4px 0;font-size:.92rem} .big{font-size:1.3rem;font-weight:900}
+    .muted{color:#9a8f84;font-size:.8rem!important} .comment p{min-height:60px}
+    @media print{body{background:#fff}.toolbar{display:none}.page{box-shadow:none;margin:0 auto;border-radius:0;page-break-after:always}}
+  `;
+  win.document.open();
+  win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>위드 빌리지 학부모 리포트</title><style>${css}</style></head>
+    <body><div class="toolbar"><button onclick="window.print()">🖨️ 인쇄 / PDF로 저장</button><span style="font-size:.85rem;color:#8a7f73;">${reports.length}명 · 감정일기 내용은 포함되지 않아요</span></div>
+    ${reports.map((r) => renderReportPage(r, comment)).join('')}</body></html>`);
+  win.document.close();
+}
+
+function openReportModal(dash, studentId, studentName) {
+  const cls = dash.classroom;
+  const m = openModal(`
+    <h3 style="margin:0 0 6px;">📄 학부모 리포트 ${studentId ? `— ${esc(studentName)}` : '(우리 반 전체)'}</h3>
+    <p class="small text-muted" style="margin:0 0 12px;">성장(Lv·XP), 1인 1역, 경제 습관, 감정일기 <b>참여 일수</b>, 칭찬받은 강점을 담아요. 감정일기 내용과 감정 종류는 넣지 않아요.</p>
+    <form id="report-form" class="stack">
+      <div class="field"><label>기간 (월)</label><input name="month" type="month" class="input" value="${esc(dash.today.slice(0, 7))}" required /></div>
+      <div class="field"><label>담임 선생님 한마디 (선택${studentId ? '' : ' · 모든 학생에게 같이 들어가요'})</label><textarea name="comment" class="textarea" rows="3" placeholder="예: 친구를 배려하는 모습이 돋보였어요."></textarea></div>
+      <div class="flex-between">
+        <button type="button" class="btn btn-ghost" onclick="document.getElementById('wv-modal-backdrop').click()">취소</button>
+        <button type="submit" class="btn btn-primary">인쇄용 리포트 열기</button>
+      </div>
+    </form>
+  `);
+  m.querySelector('#report-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const month = e.target.month.value;
+    const comment = e.target.comment.value.trim();
+    // 팝업 차단을 피하려고 버튼을 누른 순간 창을 먼저 엽니다
+    const win = window.open('', '_blank');
+    if (!win) {
+      showToast('새 창이 차단되었어요. 브라우저 주소창의 팝업 허용을 눌러 주세요.', 'peach', 4000);
+      return;
+    }
+    win.document.write('<p style="font-family:sans-serif;padding:20px;">리포트를 만드는 중이에요...</p>');
+    try {
+      const url = studentId
+        ? `/api/teacher/students/${encodeURIComponent(studentId)}/report?month=${encodeURIComponent(month)}`
+        : `/api/teacher/classrooms/${encodeURIComponent(cls.id)}/reports?month=${encodeURIComponent(month)}`;
+      const res = await api(url);
+      openReportWindow(win, res.reports, comment);
+      closeModal();
+    } catch (err) {
+      win.close();
+      showToast(err.message, 'peach');
+    }
+  });
+}
+
+function openSeasonCloseModal(dash, reload) {
+  const cls = dash.classroom;
+  const a = dash.advanced || {};
+  const m = openModal(`
+    <h3 style="margin:0 0 6px;">🎬 '${esc(a.seasonName || '1학기')}' 시즌 마무리하기</h3>
+    <div class="card-soft small mb-2">
+      ✅ 모든 학생의 레벨·XP·위드·뱃지·일기 수를 <b>명예의 전당</b>에 보관해요 (학생은 자기 기록만 볼 수 있어요).<br/>
+      ✅ 대기 중인 상점 구매·송금 요청은 반려되고, 아직 정산 안 된 역할 체크는 이번 시즌으로 마감돼요.<br/>
+      ✅ 감정일기와 거래 내역은 지워지지 않아요.
+    </div>
+    <form id="season-close-form" class="stack">
+      <label class="flex small font-bold" style="cursor:pointer;"><input type="checkbox" name="resetMoney" style="width:18px;height:18px;" /> 위드 새로 시작 (통장·저축·공동 기금을 0으로)</label>
+      <label class="flex small font-bold" style="cursor:pointer;"><input type="checkbox" name="resetXp" style="width:18px;height:18px;" /> 레벨 새로 시작 (XP를 0, Lv.1로)</label>
+      <div class="field"><label>다음 시즌 이름</label><input name="nextSeasonName" class="input" value="2학기" required /></div>
+      <div class="field">
+        <label>확인을 위해 학급 이름 <b>${esc(cls.className)}</b> 을(를) 똑같이 입력해 주세요</label>
+        <input name="confirmText" class="input" autocomplete="off" required />
+      </div>
+      <p class="small text-soft" style="margin:0;">⚠️ 되돌릴 수 없어요. 마무리 전에 <b>JSON 전체 백업</b>을 먼저 받아 두기를 권해요.</p>
+      <div class="flex-between">
+        <button type="button" class="btn btn-ghost" onclick="document.getElementById('wv-modal-backdrop').click()">취소</button>
+        <button type="submit" class="btn btn-danger">시즌 마무리</button>
+      </div>
+    </form>
+  `);
+  m.querySelector('#season-close-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const f = e.target;
+    try {
+      const res = await api(`/api/teacher/classrooms/${cls.id}/season/close`, {
+        method: 'POST',
+        body: {
+          resetMoney: f.resetMoney.checked,
+          resetXp: f.resetXp.checked,
+          nextSeasonName: f.nextSeasonName.value.trim(),
+          confirmText: f.confirmText.value.trim(),
+        },
+      });
+      closeModal();
+      showToast(`'${res.season.name}' 기록을 명예의 전당에 보관했어요! 새 시즌을 시작해요 🌱`, 'mint', 3800);
+      reload();
+    } catch (err) {
+      showToast(err.message, 'peach');
+    }
+  });
+}
+
+function openSeasonViewModal(season) {
+  openModal(
+    `
+    <h3 style="margin:0 0 6px;">🏆 ${esc(season.name)} 명예의 전당</h3>
+    <p class="small text-muted" style="margin:0 0 12px;">${esc(String(season.startedAt).slice(0, 10))} ~ ${esc(String(season.endedAt).slice(0, 10))} · 함께 모은 XP ${formatNum(season.totals.totalXp)} · 감정일기 ${formatNum(season.totals.diaryCount)}편 · 역할 완료 ${formatNum(season.totals.roleDone)}회</p>
+    <div class="table-wrap" style="max-height:420px;overflow-y:auto;">
+      <table class="data-table">
+        <thead><tr><th>학생</th><th>Lv / XP</th><th>위드 / 저축</th><th>일기</th><th>역할 완료</th><th>뱃지</th></tr></thead>
+        <tbody>
+          ${season.students
+            .map(
+              (x) => `<tr>
+                <td class="font-bold">${x.number}번 ${esc(x.name)}<div class="small text-soft">${esc(x.title)}</div></td>
+                <td>Lv.${x.level} <span class="small text-muted">${formatNum(x.xp)}</span></td>
+                <td>${formatNum(x.balance)} / ${formatNum(x.savings)}</td>
+                <td>${x.diaryCount}편</td>
+                <td>${x.roleDone}회</td>
+                <td>${x.badges.map((b) => `<span title="${esc(b.name)}">${b.icon}</span>`).join(' ')}</td>
+              </tr>`
+            )
+            .join('')}
+        </tbody>
+      </table>
+    </div>
+    <div class="mt-3 text-center"><button class="btn btn-ghost btn-sm" onclick="document.getElementById('wv-modal-backdrop').click()">닫기</button></div>
+  `,
+    { wide: true }
+  );
+}
+
 function bindTabListeners(container, dash, preset, reload) {
   const cls = dash.classroom;
+
+  // Phase 3: 리포트 · 송금 승인 · 시즌 · 내보내기
+  container.querySelector('#print-all-reports-btn')?.addEventListener('click', () => openReportModal(dash, null));
+  container.querySelectorAll('[data-report-stu]').forEach((btn) => {
+    btn.addEventListener('click', () => openReportModal(dash, btn.getAttribute('data-report-stu'), btn.getAttribute('data-stu-name')));
+  });
+  container.querySelectorAll('[data-proc-trf]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      try {
+        await api(`/api/teacher/transfers/${btn.getAttribute('data-proc-trf')}/process`, {
+          method: 'POST',
+          body: { action: btn.getAttribute('data-proc-act') },
+        });
+        showToast(btn.getAttribute('data-proc-act') === 'approve' ? '송금을 승인했어요! 위드가 옮겨졌어요.' : '송금을 반려했어요.', 'mint');
+        reload();
+      } catch (err) {
+        showToast(err.message, 'peach');
+      }
+    });
+  });
+  container.querySelector('#close-season-btn')?.addEventListener('click', () => openSeasonCloseModal(dash, reload));
+  container.querySelectorAll('[data-view-season]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const season = (dash.seasons || []).find((x) => x.id === btn.getAttribute('data-view-season'));
+      if (season) openSeasonViewModal(season);
+    });
+  });
+  container.querySelectorAll('[data-export]').forEach((btn) => {
+    btn.addEventListener('click', () => triggerExportDownload(cls.id, btn.getAttribute('data-export')));
+  });
 
   // Home
   container.querySelector('#home-copy-url-btn')?.addEventListener('click', () => {
@@ -1429,6 +1785,10 @@ function bindTabListeners(container, dash, preset, reload) {
         missionGoalXp: Number(f.missionGoalXp.value || 1000),
         classFundGoal: Number(f.classFundGoal.value || 500),
         classFundReward: f.classFundReward.value.trim(),
+        enableTransfer: f.enableTransfer.checked,
+        transferNeedsApproval: f.transferNeedsApproval.checked,
+        transferDailyLimit: Number(f.transferDailyLimit.value || 100),
+        enableCredit: f.enableCredit.checked,
       },
     });
     showToast('학급 설정이 저장되었어요! 학년군 프리셋도 바로 반영됐어요.', 'mint', 3000);

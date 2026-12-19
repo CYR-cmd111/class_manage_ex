@@ -126,6 +126,11 @@ export function txTypeLabel(type, terms) {
     tax: { label: terms?.tax || '세금', cls: 'pill-lavender' },
     interest: { label: '이자', cls: 'pill-sky' },
     reversal: { label: '거래 취소', cls: '' },
+    savings_in: { label: '저축 입금', cls: 'pill-sky' },
+    savings_out: { label: '저축 출금', cls: 'pill-sky' },
+    transfer_in: { label: '받은 송금', cls: 'pill-mint' },
+    transfer_out: { label: '보낸 송금', cls: 'pill-peach' },
+    season_reset: { label: '시즌 마무리', cls: 'pill-lavender' },
   };
   return map[type] || { label: type, cls: '' };
 }
