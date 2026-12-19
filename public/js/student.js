@@ -55,9 +55,20 @@ export async function renderStudentPortal(container, { presets, onLogout }) {
   await loadAndPaint(false);
 }
 
+// 학년군별 탭 이름: 고학년은 게임 메뉴처럼
+function tabLabels(band, terms) {
+  if (band === 'high') {
+    return { home: '🗺️ 오늘의 퀘스트', wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 내 캐릭터' };
+  }
+  return { home: '🏠 오늘의 마을', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 내 성장' };
+}
+
 function paint(container, preset, onLogout, reload) {
   const { classroom, student, role, todayCheck, todayDiary, board } = sState.home;
   const terms = preset.terms;
+  const band = classroom.gradeBand;
+  const tabs = tabLabels(band, terms);
+  const xpLeft = Math.max(0, student.neededXp - student.currentXp);
   const xpPct = Math.min(100, Math.round((student.currentXp / Math.max(1, student.neededXp)) * 100));
   const unreadReply = todayDiary?.teacherReply ? 1 : 0;
 
@@ -79,25 +90,29 @@ function paint(container, preset, onLogout, reload) {
           </div>
         </div>
         <div class="flex">
-          <span class="pill pill-mint">🔥 ${student.streakCount}일 연속 일기</span>
+          <span class="pill pill-mint streak-pill">🔥 ${student.streakCount}일 연속 일기</span>
           <button class="btn btn-ghost btn-sm" id="s-logout-btn">로그아웃</button>
         </div>
       </div>
 
       <div class="profile-banner">
-        <div class="profile-avatar-box" id="s-avatar-click" title="아바타 꾸미기">
-          ${renderAvatarSvg(student.avatar, document.documentElement.getAttribute('data-grade') === 'low' ? 106 : 90)}
+        <div class="profile-avatar-wrap">
+          <div class="profile-avatar-box" id="s-avatar-click" title="아바타 꾸미기">
+            ${renderAvatarSvg(student.avatar, band === 'low' ? 106 : 90)}
+          </div>
+          ${band === 'low' ? '' : `<div class="lv-emblem" aria-label="레벨 ${student.level}"><small>Lv.</small><b>${student.level}</b></div>`}
         </div>
-        <div style="min-width:0;">
+        <div class="profile-main" style="min-width:0;">
           <div class="flex-wrap" style="gap:8px;margin-bottom:4px;">
-            <span class="pill pill-peach">${esc(student.selectedTitleLabel)}</span>
-            <span class="pill pill-mint">${esc(terms.level)} ${student.level}</span>
+            <span class="pill pill-peach title-pill">${esc(student.selectedTitleLabel)}</span>
+            ${band === 'low' ? `<span class="pill pill-mint">${esc(terms.level)} ${student.level}</span>` : ''}
           </div>
-          <div style="font-size:1.35rem;font-weight:900;">${student.number}번 ${esc(student.name)}</div>
-          <div class="small text-muted mt-1" style="margin-bottom:5px;">
-            ${esc(terms.xp)} ${formatNum(student.currentXp)} / ${formatNum(student.neededXp)} <span class="text-soft">(누적 ${formatNum(student.xp)})</span>
+          <div class="profile-name">${student.number}번 ${esc(student.name)}</div>
+          <div class="small text-muted mt-1 xp-caption" style="margin-bottom:5px;">
+            ${esc(terms.xp)} ${formatNum(student.currentXp)} / ${formatNum(student.neededXp)}
+            ${band === 'low' ? `<span class="text-soft">(누적 ${formatNum(student.xp)})</span>` : `<span class="xp-next">다음 레벨까지 ${formatNum(xpLeft)} XP</span>`}
           </div>
-          <div class="progress-track"><div class="progress-fill" style="width:${xpPct}%;"></div></div>
+          <div class="progress-track xp-track"><div class="progress-fill" style="width:${xpPct}%;"></div></div>
         </div>
         <div class="profile-stats">
           <div class="stat-chip">
@@ -122,13 +137,13 @@ function paint(container, preset, onLogout, reload) {
       </div>
 
       <div class="tabs">
-        <button class="tab-btn ${sState.tab === 'home' ? 'active' : ''}" data-s-tab="home">🏠 오늘의 마을</button>
-        <button class="tab-btn ${sState.tab === 'wallet' ? 'active' : ''}" data-s-tab="wallet">📒 ${esc(terms.wallet)}</button>
-        <button class="tab-btn ${sState.tab === 'shop' ? 'active' : ''}" data-s-tab="shop">🛍️ ${esc(terms.shop)}</button>
+        <button class="tab-btn ${sState.tab === 'home' ? 'active' : ''}" data-s-tab="home">${esc(tabs.home)}</button>
+        <button class="tab-btn ${sState.tab === 'wallet' ? 'active' : ''}" data-s-tab="wallet">${esc(tabs.wallet)}</button>
+        <button class="tab-btn ${sState.tab === 'shop' ? 'active' : ''}" data-s-tab="shop">${esc(tabs.shop)}</button>
         <button class="tab-btn ${sState.tab === 'calendar' ? 'active' : ''}" data-s-tab="calendar">
-          📅 마음 달력 ${unreadReply ? `<span class="tab-dot">♥</span>` : ''}
+          ${esc(tabs.calendar)} ${unreadReply ? `<span class="tab-dot">♥</span>` : ''}
         </button>
-        <button class="tab-btn ${sState.tab === 'growth' ? 'active' : ''}" data-s-tab="growth">✨ 내 성장</button>
+        <button class="tab-btn ${sState.tab === 'growth' ? 'active' : ''}" data-s-tab="growth">${esc(tabs.growth)}</button>
       </div>
 
       <div>${bodyHtml}</div>
@@ -185,11 +200,11 @@ function renderHome(preset, terms) {
 
         ${
           todayDiary?.teacherReply
-            ? `<div class="card-soft mb-2" style="background:#fffdf4;border-color:#f3dea0;">
+            ? `<div class="card-soft reply-note mb-2">
                 <div class="flex" style="gap:8px;">
                   <span style="font-size:1.5rem;">${esc(todayDiary.teacherSticker || '💛')}</span>
                   <div>
-                    <div class="small font-bold" style="color:#8c5900;">선생님의 따뜻한 답글</div>
+                    <div class="small font-bold reply-note-title">선생님의 따뜻한 답글</div>
                     <div>${esc(todayDiary.teacherReply)}</div>
                   </div>
                 </div>
@@ -247,8 +262,9 @@ function renderHome(preset, terms) {
         <p class="small text-soft text-center mt-1" style="margin-bottom:0;">🔒 일기는 나와 선생님만 볼 수 있어요. 친구에게는 보이지 않아요!</p>
       </div>
 
-      <!-- 오른쪽 컬럼: 1인 1역 & 우리 반 나무 -->
+      <!-- 오른쪽 컬럼: 오늘의 미션(중·고) · 1인 1역 · 우리 반 나무 -->
       <div class="stack">
+        ${classroom.gradeBand === 'low' ? '' : renderDailyQuests(classroom, role, todayCheck, todayDiary)}
         <div class="card card-economy">
           <div class="flex-between mb-2">
             <h3 style="margin:0;">${role ? esc(role.icon) : '⭐'} 나의 ${esc(terms.role)}</h3>
@@ -298,6 +314,39 @@ function renderHome(preset, terms) {
   `;
 }
 
+// 중·고학년용 오늘의 미션 (고학년은 '일일 퀘스트'): 이미 있는 기록으로 완료 여부만 보여 줘요
+function renderDailyQuests(classroom, role, todayCheck, todayDiary) {
+  const high = classroom.gradeBand === 'high';
+  const quests = [
+    { icon: '💜', label: '오늘 감정일기 쓰기', reward: `+${classroom.diaryRewardXp} XP`, done: Boolean(todayDiary) },
+  ];
+  if (role && todayCheck?.status !== 'absent') {
+    quests.push({ icon: role.icon || '⭐', label: `${role.title} 역할 해내기`, reward: `+${role.baseXp} XP`, done: todayCheck?.status === 'done' });
+  }
+  const doneCount = quests.filter((q) => q.done).length;
+  const allDone = doneCount === quests.length;
+  return `
+    <div class="card quest-card ${allDone ? 'quest-clear' : ''}">
+      <div class="flex-between mb-2">
+        <h3 style="margin:0;">${high ? '📜 일일 퀘스트' : '⭐ 오늘의 미션'}</h3>
+        <span class="quest-count">${doneCount} / ${quests.length}</span>
+      </div>
+      <div class="stack" style="gap:8px;">
+        ${quests
+          .map(
+            (q) => `<div class="quest-row ${q.done ? 'done' : ''}">
+              <span class="quest-check" aria-hidden="true">${q.done ? '✔' : ''}</span>
+              <span class="quest-label">${esc(q.icon)} ${esc(q.label)}</span>
+              <span class="quest-reward">${q.done ? '완료' : esc(q.reward)}</span>
+            </div>`
+          )
+          .join('')}
+      </div>
+      ${allDone ? `<p class="small quest-clear-msg">${high ? '오늘의 퀘스트를 모두 클리어했어요!' : '오늘 미션을 모두 해냈어요!'}</p>` : ''}
+    </div>
+  `;
+}
+
 function renderWallet(preset, terms) {
   const { classroom, student, transactions, savingsLogs } = sState.home;
   return `
@@ -322,7 +371,7 @@ function renderWallet(preset, terms) {
                       </div>
                       <div class="small text-soft">${formatDateTime(tx.createdAt)} · 잔액 ${formatNum(tx.balanceAfter)} 위드</div>
                     </div>
-                    <div class="font-bold" style="color:${tx.amount >= 0 ? 'var(--mint-dark)' : '#c6455d'};">
+                    <div class="font-bold ${tx.amount >= 0 ? 'amt-plus' : 'amt-minus'}">
                       ${tx.amount >= 0 ? '+' : ''}${formatNum(tx.amount)} 위드
                     </div>
                   </div>
@@ -630,7 +679,7 @@ function renderGrowth(preset) {
         <div class="field mb-2">
           <label>색깔</label>
           <div class="flex-wrap" style="gap:8px;">
-            ${COLOR_OPTIONS.map((c) => `<button type="button" style="width:32px;height:32px;border-radius:50%;background:${c};border:3px solid ${student.avatar.bodyColor === c ? '#ff826d' : '#fff'};box-shadow:0 2px 6px rgba(0,0,0,0.12);cursor:pointer;" data-av-color="${c}"></button>`).join('')}
+            ${COLOR_OPTIONS.map((c) => `<button type="button" style="width:32px;height:32px;border-radius:50%;background:${c};border:3px solid ${student.avatar.bodyColor === c ? 'var(--peach)' : 'var(--surface)'};box-shadow:0 2px 6px rgba(0,0,0,0.12);cursor:pointer;" data-av-color="${c}"></button>`).join('')}
           </div>
         </div>
         <div class="field mb-2">
@@ -954,7 +1003,7 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
         <div class="card-soft mb-2" style="white-space:pre-wrap;">${esc(entry.content || '(표정으로 남긴 기록이에요)')}</div>
         ${
           entry.teacherReply
-            ? `<div class="card-soft" style="background:#fffdf4;border-color:#f3dea0;">
+            ? `<div class="card-soft reply-note">
                 <div class="font-bold small">선생님 답글 ${esc(entry.teacherSticker || '💛')}</div>
                 <div>${esc(entry.teacherReply)}</div>
               </div>`
@@ -1031,7 +1080,7 @@ function openReviewModal(r) {
     </div>
     ${
       r.warmSentences.length
-        ? `<div class="card-soft mb-2" style="background:#fffdf4;border-color:#f3dea0;">
+        ? `<div class="card-soft reply-note mb-2">
             <div class="small font-bold text-muted mb-2">💛 내가 쓴 따뜻한 문장</div>
             ${r.warmSentences.map((w) => `<div class="mb-2">“${esc(w.text)}” <span class="small text-soft">${esc(w.date.slice(5))}</span></div>`).join('')}
           </div>`

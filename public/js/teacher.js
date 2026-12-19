@@ -37,7 +37,7 @@ export async function renderTeacherPortal(container, { teacher, presets, onLogou
 
   const paint = async () => {
     if (!tState.activeClassroomId || !tState.classrooms.some((c) => c.id === tState.activeClassroomId)) {
-      setGradeBandTheme('mid');
+      setGradeBandTheme('mid', { themed: false });
       paintClassPicker(container, onLogout, paint);
       return;
     }
@@ -46,7 +46,7 @@ export async function renderTeacherPortal(container, { teacher, presets, onLogou
     tState.lanIp = dash.lanIp;
     tState.port = dash.port || 3000;
     if (!tState.checkDate) tState.checkDate = dash.today;
-    setGradeBandTheme(dash.classroom.gradeBand);
+    setGradeBandTheme(dash.classroom.gradeBand, { themed: false });
 
     // Sync checkDraft for active date
     tState.checkDraft = {};

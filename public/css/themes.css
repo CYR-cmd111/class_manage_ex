@@ -1,0 +1,602 @@
+/* =========================================================================
+   위드 빌리지 학년군 테마
+   - low  (1~2학년): 파스텔 마을 — styles.css 기본 모습 그대로
+   - mid  (3~4학년): 보드게임 모험지도 — 잉크 테두리 · 딱딱한 그림자 · 스티커 카드 · 주아체
+   - high (5~6학년): 밤하늘 RPG 상태창 — 금색 위드 · 마나 XP 게이지 · 육각 레벨 엠블럼 · 도현체
+   html[data-theme]로 바뀌고, 선생님 관리 화면은 항상 low(기본)로 둡니다.
+   ========================================================================= */
+
+/* ---------- 모든 테마 공통: 새로 생긴 부품의 기본 모습 ---------- */
+.profile-avatar-wrap { position: relative; }
+.profile-name { font-size: 1.35rem; font-weight: 900; }
+.xp-next { margin-left: 6px; font-weight: 800; color: var(--text); }
+.reply-note { background: #fffdf4; border-color: #f3dea0; }
+.reply-note-title { color: #8c5900; }
+.amt-plus { color: var(--mint-dark); }
+.amt-minus { color: #c6455d; }
+
+.lv-emblem {
+  position: absolute;
+  right: -10px;
+  bottom: -10px;
+  min-width: 46px;
+  height: 46px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.lv-emblem small { font-size: 0.62rem; }
+.lv-emblem b { font-size: 1.25rem; }
+
+.quest-count {
+  font-weight: 900;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-soft);
+  border: 1.5px solid var(--border);
+}
+.quest-row {
+  display: grid;
+  grid-template-columns: 26px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--border);
+  background: var(--surface);
+}
+.quest-check {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  border: 2px solid var(--border-strong);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.85rem;
+  font-weight: 900;
+}
+.quest-row.done .quest-check { background: var(--mint); border-color: var(--mint-dark); color: #fff; }
+.quest-row.done .quest-label { color: var(--text-muted); }
+.quest-label { font-weight: 800; }
+.quest-reward { font-weight: 900; font-size: 0.85rem; color: var(--butter-dark); }
+.quest-clear-msg { margin: 10px 0 0; font-weight: 800; color: var(--mint-dark); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* =========================================================================
+   MID — 보드게임 모험지도
+   ========================================================================= */
+html[data-theme="mid"] {
+  --ink: #24324a;
+  --bg: #e8f4ff;
+  --surface: #ffffff;
+  --surface-soft: #f4f9ff;
+  --border: #24324a;
+  --border-strong: #24324a;
+
+  --text: #1f2a40;
+  --text-muted: #4c5a75;
+  --text-soft: #7b88a3;
+
+  --peach: #ff6f59;
+  --peach-dark: #d9472f;
+  --peach-soft: #ffe5df;
+  --butter: #ffc83d;
+  --butter-dark: #b37a00;
+  --butter-soft: #fff2cc;
+  --mint: #2fbf7a;
+  --mint-dark: #17864f;
+  --mint-soft: #daf6e8;
+  --lavender: #7b61ff;
+  --lavender-dark: #5137d9;
+  --lavender-soft: #ebe7ff;
+  --sky: #3aa0ff;
+  --sky-dark: #1670c4;
+  --sky-soft: #ddefff;
+  --rose: #ff5d8f;
+  --rose-soft: #ffe2eb;
+
+  --radius-xl: 20px;
+  --radius-lg: 16px;
+  --radius-md: 12px;
+  --radius-sm: 10px;
+
+  --shadow-sm: 4px 4px 0 var(--ink);
+  --shadow-md: 5px 5px 0 var(--ink);
+  --shadow-lg: 7px 7px 0 var(--ink);
+  --display: "Jua", var(--font-family);
+}
+
+/* 배경: 보드게임 지도처럼 점이 찍힌 하늘 */
+html[data-theme="mid"],
+html[data-theme="mid"] body {
+  background:
+    radial-gradient(circle, rgba(36, 50, 74, 0.13) 1.4px, transparent 1.6px) 0 0 / 24px 24px,
+    linear-gradient(180deg, #e3f1ff 0%, #effaf1 100%);
+  background-attachment: fixed;
+}
+
+html[data-theme="mid"] h1,
+html[data-theme="mid"] h2,
+html[data-theme="mid"] h3,
+html[data-theme="mid"] .profile-name,
+html[data-theme="mid"] .tab-btn,
+html[data-theme="mid"] .btn,
+html[data-theme="mid"] .stat-chip-value,
+html[data-theme="mid"] .kpi-value,
+html[data-theme="mid"] .quest-count,
+html[data-theme="mid"] .quest-reward,
+html[data-theme="mid"] .lv-emblem,
+html[data-theme="mid"] .levelup-badge,
+html[data-theme="mid"] .student-tile-name,
+html[data-theme="mid"] .key-btn {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* 카드 = 테이블 위에 놓인 게임 카드 */
+html[data-theme="mid"] .card,
+html[data-theme="mid"] .topbar,
+html[data-theme="mid"] .profile-banner,
+html[data-theme="mid"] .shop-card,
+html[data-theme="mid"] .modal-card,
+html[data-theme="mid"] .kpi-card {
+  border: 2.5px solid var(--ink);
+  box-shadow: var(--shadow-sm);
+}
+html[data-theme="mid"] .card-soft,
+html[data-theme="mid"] .list-row,
+html[data-theme="mid"] .stat-chip {
+  border: 2px solid var(--ink);
+}
+html[data-theme="mid"] .card-diary { background: #f1edff; }
+html[data-theme="mid"] .card-economy { background: #fff6d6; }
+html[data-theme="mid"] .card-mint { background: #e2f8ec; }
+html[data-theme="mid"] .card-alert { background: #ffe8ee; }
+html[data-theme="mid"] .topbar { background: #ffffff; backdrop-filter: none; }
+
+/* 플레이어 카드 */
+html[data-theme="mid"] .profile-banner {
+  background:
+    linear-gradient(90deg, var(--butter) 0 10px, transparent 10px),
+    #fffdf3;
+  box-shadow: var(--shadow-md);
+}
+html[data-theme="mid"] .profile-avatar-box {
+  border: 2.5px solid var(--ink);
+  box-shadow: 3px 3px 0 var(--ink);
+  border-radius: 18px;
+}
+html[data-theme="mid"] .lv-emblem {
+  background: var(--butter);
+  color: var(--ink);
+  border: 2.5px solid var(--ink);
+  border-radius: 50%;
+  box-shadow: 2px 2px 0 var(--ink);
+  transform: rotate(-8deg);
+}
+html[data-theme="mid"] .title-pill { background: var(--peach); color: #fff; border-color: var(--ink); }
+
+/* 게임 버튼: 꾹 눌리는 두꺼운 아랫단 */
+html[data-theme="mid"] .btn {
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 0 4px 0 var(--ink);
+  background-image: none;
+}
+html[data-theme="mid"] .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 5px 0 var(--ink); }
+html[data-theme="mid"] .btn:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+html[data-theme="mid"] .btn-primary { background-color: var(--peach); color: #fff; }
+html[data-theme="mid"] .btn-mint { background-color: var(--mint); color: #fff; }
+html[data-theme="mid"] .btn-lavender { background-color: var(--lavender); color: #fff; }
+html[data-theme="mid"] .btn-butter { background-color: var(--butter); color: var(--ink); }
+html[data-theme="mid"] .btn-sky { background-color: var(--sky); color: #fff; }
+html[data-theme="mid"] .btn-ghost { background-color: #fff; color: var(--ink); }
+html[data-theme="mid"] .btn-danger { background-color: #ffe2e8; color: #b8264a; }
+
+/* 메뉴: 굵은 테두리 안의 칸, 고른 칸은 노란 스티커 */
+html[data-theme="mid"] .tabs {
+  background: #ffffff;
+  border: 2.5px solid var(--ink);
+  border-radius: 18px;
+  box-shadow: var(--shadow-sm);
+}
+html[data-theme="mid"] .tab-btn { border-radius: 12px; color: var(--text-muted); font-size: 1.02rem; }
+html[data-theme="mid"] .tab-btn.active {
+  background: var(--butter);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--ink), 0 3px 0 var(--ink);
+}
+
+html[data-theme="mid"] .pill { border: 1.5px solid var(--ink); }
+html[data-theme="mid"] .pill-butter { color: #7a5200; }
+
+html[data-theme="mid"] .input,
+html[data-theme="mid"] .textarea,
+html[data-theme="mid"] .select { border: 2px solid var(--ink); border-radius: 12px; }
+html[data-theme="mid"] .input:focus,
+html[data-theme="mid"] .textarea:focus,
+html[data-theme="mid"] .select:focus { border-color: var(--lavender); box-shadow: 3px 3px 0 var(--lavender); }
+
+/* 경험치 바: 테두리 있는 줄무늬 게이지 */
+html[data-theme="mid"] .progress-track {
+  height: 18px;
+  background: #ffffff;
+  border: 2px solid var(--ink);
+}
+html[data-theme="mid"] .progress-fill {
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.28) 0 7px, transparent 7px 14px),
+    linear-gradient(90deg, #2fbf7a 0%, #9ade4f 100%);
+  border-right: 2px solid var(--ink);
+}
+html[data-theme="mid"] .progress-fill-butter {
+  background:
+    repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.28) 0 7px, transparent 7px 14px),
+    linear-gradient(90deg, #ffc83d 0%, #ff8f59 100%);
+}
+
+/* 오늘의 미션 */
+html[data-theme="mid"] .quest-card { background: #ffffff; }
+html[data-theme="mid"] .quest-row { border: 2px solid var(--ink); }
+html[data-theme="mid"] .quest-check { border-color: var(--ink); background: #fff; }
+html[data-theme="mid"] .quest-row.done .quest-check { background: var(--mint); border-color: var(--ink); }
+html[data-theme="mid"] .quest-count { background: var(--butter); border: 2px solid var(--ink); color: var(--ink); }
+html[data-theme="mid"] .quest-clear { background: #e2f8ec; }
+
+html[data-theme="mid"] .emotion-btn,
+html[data-theme="mid"] .intensity-btn,
+html[data-theme="mid"] .cal-cell,
+html[data-theme="mid"] .student-tile,
+html[data-theme="mid"] .key-btn { border: 2px solid var(--ink); }
+html[data-theme="mid"] .emotion-btn.selected { box-shadow: 3px 3px 0 var(--ink); border-color: var(--ink); }
+html[data-theme="mid"] .intensity-btn.selected { background: var(--lavender); border-color: var(--ink); }
+html[data-theme="mid"] .cal-cell.empty { border-color: transparent; }
+html[data-theme="mid"] .cal-cell.is-today { box-shadow: 0 0 0 3px var(--butter), 0 0 0 5px var(--ink); }
+html[data-theme="mid"] .key-btn { box-shadow: 0 4px 0 var(--ink); }
+html[data-theme="mid"] .key-btn:active { box-shadow: 0 1px 0 var(--ink); }
+html[data-theme="mid"] .pin-dot { border-color: var(--ink); }
+html[data-theme="mid"] .student-tile:hover { box-shadow: var(--shadow-sm); border-color: var(--ink); }
+html[data-theme="mid"] .shop-icon { border: 2px solid var(--ink); background: var(--butter-soft); }
+html[data-theme="mid"] .notice-banner { border: 2px solid var(--ink); background: var(--butter); color: var(--ink); }
+html[data-theme="mid"] .reply-note { background: #fff6d6; border-color: var(--ink); }
+html[data-theme="mid"] .toast { background: var(--ink); border: 2px solid #fff; }
+html[data-theme="mid"] .levelup-badge { background: var(--butter); color: var(--ink); border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); font-size: 2.2rem; }
+html[data-theme="mid"] .levelup-box { border: 3px solid var(--ink); background: #fffdf3; }
+html[data-theme="mid"] .brand-mark-badge { border: 2px solid var(--ink); box-shadow: 2px 2px 0 var(--ink); background: var(--butter); }
+html[data-theme="mid"] .board-screen { background: transparent; }
+html[data-theme="mid"] .divider { background: var(--ink); opacity: 0.15; }
+
+/* =========================================================================
+   HIGH — 밤하늘 RPG 상태창
+   ========================================================================= */
+html[data-theme="high"] {
+  --night: #141238;
+  --panel: #211d52;
+  --panel-deep: #171443;
+  --edge: #3a3290;
+  --edge-bright: #5a4dd6;
+  --gold: #ffc940;
+  --mana: #43d9ff;
+
+  --bg: var(--night);
+  --surface: var(--panel);
+  --surface-soft: var(--panel-deep);
+  --border: var(--edge);
+  --border-strong: var(--edge-bright);
+
+  --text: #f1eeff;
+  --text-muted: #b6b0e2;
+  --text-soft: #8c86c6;
+
+  --peach: #ff8a5c;
+  --peach-dark: #ffad8c;
+  --peach-soft: rgba(255, 138, 92, 0.14);
+  --butter: #ffc940;
+  --butter-dark: #ffd76e;
+  --butter-soft: rgba(255, 201, 64, 0.12);
+  --mint: #3fe0a0;
+  --mint-dark: #6ef2bf;
+  --mint-soft: rgba(63, 224, 160, 0.12);
+  --lavender: #9d8cff;
+  --lavender-dark: #c3b8ff;
+  --lavender-soft: rgba(157, 140, 255, 0.14);
+  --sky: #43d9ff;
+  --sky-dark: #86e9ff;
+  --sky-soft: rgba(67, 217, 255, 0.12);
+  --rose: #ff5c93;
+  --rose-soft: rgba(255, 92, 147, 0.14);
+
+  --radius-xl: 10px;
+  --radius-lg: 8px;
+  --radius-md: 6px;
+  --radius-sm: 6px;
+
+  --shadow-sm: 0 8px 22px rgba(4, 3, 20, 0.45);
+  --shadow-md: 0 12px 30px rgba(4, 3, 20, 0.55);
+  --shadow-lg: 0 18px 44px rgba(4, 3, 20, 0.65);
+  --display: "Do Hyeon", var(--font-family);
+  color-scheme: dark;
+}
+
+/* 배경: 별이 뜬 밤하늘 */
+html[data-theme="high"],
+html[data-theme="high"] body {
+  background:
+    radial-gradient(1.2px 1.2px at 12% 18%, rgba(255, 255, 255, 0.8), transparent),
+    radial-gradient(1px 1px at 32% 72%, rgba(255, 255, 255, 0.6), transparent),
+    radial-gradient(1.4px 1.4px at 58% 12%, rgba(255, 255, 255, 0.75), transparent),
+    radial-gradient(1px 1px at 76% 44%, rgba(255, 255, 255, 0.55), transparent),
+    radial-gradient(1.2px 1.2px at 90% 82%, rgba(255, 255, 255, 0.7), transparent),
+    radial-gradient(1px 1px at 46% 92%, rgba(255, 255, 255, 0.5), transparent),
+    radial-gradient(ellipse at 50% -10%, rgba(120, 92, 255, 0.35), transparent 60%),
+    var(--night);
+  background-size: 420px 420px, 380px 380px, 460px 460px, 340px 340px, 500px 500px, 300px 300px, 100% 100%, auto;
+  background-attachment: fixed;
+  color: var(--text);
+}
+
+html[data-theme="high"] h1,
+html[data-theme="high"] h2,
+html[data-theme="high"] h3,
+html[data-theme="high"] .profile-name,
+html[data-theme="high"] .tab-btn,
+html[data-theme="high"] .btn,
+html[data-theme="high"] .stat-chip-value,
+html[data-theme="high"] .kpi-value,
+html[data-theme="high"] .quest-count,
+html[data-theme="high"] .quest-reward,
+html[data-theme="high"] .lv-emblem,
+html[data-theme="high"] .levelup-badge,
+html[data-theme="high"] .student-tile-name,
+html[data-theme="high"] .key-btn,
+html[data-theme="high"] .brand-mark {
+  font-family: var(--display);
+  font-weight: 400;
+  letter-spacing: 0.01em;
+}
+
+/* 패널: 위쪽에 빛나는 선이 있는 게임 창 */
+html[data-theme="high"] .card,
+html[data-theme="high"] .topbar,
+html[data-theme="high"] .modal-card,
+html[data-theme="high"] .shop-card,
+html[data-theme="high"] .kpi-card {
+  background: linear-gradient(180deg, #252060 0%, #1c1849 100%);
+  border: 1.5px solid var(--edge);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow-sm);
+}
+html[data-theme="high"] .topbar { backdrop-filter: none; }
+html[data-theme="high"] .card-diary { border-top: 2px solid var(--rose); }
+html[data-theme="high"] .card-economy { border-top: 2px solid var(--gold); }
+html[data-theme="high"] .card-mint { border-top: 2px solid var(--mint); }
+html[data-theme="high"] .card-alert { border-top: 2px solid var(--rose); background: linear-gradient(180deg, #34204f 0%, #1c1849 100%); }
+html[data-theme="high"] .card-soft,
+html[data-theme="high"] .list-row,
+html[data-theme="high"] .stat-chip {
+  background: rgba(10, 8, 34, 0.45);
+  border: 1.5px solid var(--edge);
+}
+html[data-theme="high"] .data-table td { background: rgba(10, 8, 34, 0.45); border-color: var(--edge); }
+
+/* 캐릭터 상태창 (이 테마에서 가장 눈에 띄는 곳) */
+html[data-theme="high"] .profile-banner {
+  background:
+    linear-gradient(115deg, rgba(67, 217, 255, 0.1) 0%, transparent 40%),
+    linear-gradient(180deg, #2a2470 0%, #1a1747 100%);
+  border: 1.5px solid var(--edge-bright);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.1), var(--shadow-md);
+  clip-path: polygon(16px 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%, 0 16px);
+}
+html[data-theme="high"] .profile-avatar-box {
+  border: 2px solid var(--edge-bright);
+  border-radius: 8px;
+  box-shadow: 0 0 0 4px rgba(90, 77, 214, 0.25);
+}
+html[data-theme="high"] .lv-emblem {
+  width: 52px;
+  height: 58px;
+  right: -14px;
+  bottom: -14px;
+  background: linear-gradient(180deg, #ffe08a 0%, #f2a91a 100%);
+  color: #2a1700;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  filter: drop-shadow(0 0 8px rgba(255, 201, 64, 0.55));
+}
+html[data-theme="high"] .lv-emblem b { font-size: 1.45rem; }
+html[data-theme="high"] .title-pill {
+  background: rgba(255, 201, 64, 0.14);
+  border-color: rgba(255, 201, 64, 0.5);
+  color: var(--gold);
+}
+html[data-theme="high"] .xp-next { color: var(--mana); }
+html[data-theme="high"] .stat-chip-value { color: var(--gold); font-size: 1.4rem; }
+
+/* 마나 XP 게이지: 칸이 나뉜 빛나는 막대 */
+html[data-theme="high"] .progress-track {
+  height: 16px;
+  background: #0c0a28;
+  border: 1px solid var(--edge-bright);
+  border-radius: 3px;
+}
+html[data-theme="high"] .progress-track::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 2px), #0c0a28 calc(10% - 2px) 10%);
+  pointer-events: none;
+}
+html[data-theme="high"] .progress-fill {
+  border-radius: 2px;
+  background: linear-gradient(90deg, #2a8cff 0%, var(--mana) 70%, #b5f5ff 100%);
+  box-shadow: 0 0 12px rgba(67, 217, 255, 0.6);
+}
+html[data-theme="high"] .progress-fill-butter {
+  background: linear-gradient(90deg, #f29b1a 0%, var(--gold) 100%);
+  box-shadow: 0 0 12px rgba(255, 201, 64, 0.5);
+}
+html[data-theme="high"] .xp-track .progress-fill { animation: manaCharge 1.1s ease-out 1; }
+@keyframes manaCharge {
+  from { filter: brightness(2.2); }
+  to { filter: brightness(1); }
+}
+
+/* 메뉴: 상태창 아래 게임 메뉴, 고른 메뉴는 마나빛 밑줄 */
+html[data-theme="high"] .tabs {
+  background: rgba(10, 8, 34, 0.6);
+  border: 1.5px solid var(--edge);
+  border-radius: 8px;
+  padding: 5px;
+}
+html[data-theme="high"] .tab-btn {
+  border-radius: 5px;
+  color: var(--text-muted);
+  font-size: 1.05rem;
+}
+html[data-theme="high"] .tab-btn:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
+html[data-theme="high"] .tab-btn.active {
+  background: rgba(67, 217, 255, 0.12);
+  color: #ffffff;
+  box-shadow: inset 0 -3px 0 var(--mana);
+}
+
+/* 버튼: 각진 금속 버튼 */
+html[data-theme="high"] .btn {
+  border-radius: 6px;
+  border: 1.5px solid transparent;
+  background-image: none;
+}
+html[data-theme="high"] .btn:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.08); }
+html[data-theme="high"] .btn-primary {
+  background: linear-gradient(180deg, #ffd96e 0%, #f2ad1f 100%);
+  color: #2a1700;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #a26e00;
+}
+html[data-theme="high"] .btn-primary:hover:not(:disabled) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 3px 0 #a26e00, 0 0 16px rgba(255, 201, 64, 0.4); }
+html[data-theme="high"] .btn-mint {
+  background: linear-gradient(180deg, #6ff5c0 0%, #22c487 100%);
+  color: #032619;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 0 #11805a;
+}
+html[data-theme="high"] .btn-lavender {
+  background: linear-gradient(180deg, #b3a6ff 0%, #7a65f2 100%);
+  color: #ffffff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 0 #4a36b8;
+}
+html[data-theme="high"] .btn-sky {
+  background: linear-gradient(180deg, #8beeff 0%, #1fbde8 100%);
+  color: #04232e;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 3px 0 #0f7fa1;
+}
+html[data-theme="high"] .btn-butter {
+  background: rgba(255, 201, 64, 0.12);
+  border-color: rgba(255, 201, 64, 0.65);
+  color: var(--gold);
+  box-shadow: none;
+}
+html[data-theme="high"] .btn-ghost {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: var(--edge-bright);
+  color: var(--text);
+}
+html[data-theme="high"] .btn-ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
+html[data-theme="high"] .btn-danger { background: rgba(255, 92, 147, 0.12); border-color: rgba(255, 92, 147, 0.55); color: #ff9fc0; }
+
+/* 배지 */
+html[data-theme="high"] .pill { background: rgba(255, 255, 255, 0.05); border-color: var(--edge); color: var(--text-muted); }
+html[data-theme="high"] .pill-peach { background: var(--peach-soft); border-color: rgba(255, 138, 92, 0.45); color: var(--peach-dark); }
+html[data-theme="high"] .pill-mint { background: var(--mint-soft); border-color: rgba(63, 224, 160, 0.45); color: var(--mint-dark); }
+html[data-theme="high"] .pill-lavender { background: var(--lavender-soft); border-color: rgba(157, 140, 255, 0.45); color: var(--lavender-dark); }
+html[data-theme="high"] .pill-butter { background: var(--butter-soft); border-color: rgba(255, 201, 64, 0.45); color: var(--butter-dark); }
+html[data-theme="high"] .pill-sky { background: var(--sky-soft); border-color: rgba(67, 217, 255, 0.45); color: var(--sky-dark); }
+html[data-theme="high"] .pill-rose { background: var(--rose-soft); border-color: rgba(255, 92, 147, 0.45); color: #ff9fc0; }
+
+/* 입력칸 */
+html[data-theme="high"] .input,
+html[data-theme="high"] .textarea,
+html[data-theme="high"] .select {
+  background: #0f0d2e;
+  border: 1.5px solid var(--edge-bright);
+  color: var(--text);
+}
+html[data-theme="high"] .input::placeholder,
+html[data-theme="high"] .textarea::placeholder { color: var(--text-soft); }
+html[data-theme="high"] .input:focus,
+html[data-theme="high"] .textarea:focus,
+html[data-theme="high"] .select:focus { border-color: var(--mana); box-shadow: 0 0 0 3px rgba(67, 217, 255, 0.2); }
+html[data-theme="high"] .field label { color: var(--text); }
+
+/* 일일 퀘스트 */
+html[data-theme="high"] .quest-card { border-top: 2px solid var(--gold); }
+html[data-theme="high"] .quest-row { background: rgba(10, 8, 34, 0.5); border: 1.5px solid var(--edge); border-radius: 6px; }
+html[data-theme="high"] .quest-check { border-radius: 3px; border-color: var(--mana); }
+html[data-theme="high"] .quest-row.done .quest-check { background: var(--mana); border-color: var(--mana); color: #04232e; }
+html[data-theme="high"] .quest-reward { color: var(--gold); font-size: 1rem; }
+html[data-theme="high"] .quest-count { background: rgba(255, 201, 64, 0.12); border-color: rgba(255, 201, 64, 0.5); color: var(--gold); }
+html[data-theme="high"] .quest-clear { border-color: rgba(255, 201, 64, 0.7); box-shadow: 0 0 0 1px rgba(255, 201, 64, 0.35), 0 0 24px rgba(255, 201, 64, 0.18); }
+html[data-theme="high"] .quest-clear-msg { color: var(--gold); }
+
+/* 감정일기 · 달력 · 키패드 */
+html[data-theme="high"] .emotion-btn,
+html[data-theme="high"] .intensity-btn,
+html[data-theme="high"] .cal-cell,
+html[data-theme="high"] .student-tile,
+html[data-theme="high"] .key-btn,
+html[data-theme="high"] .sticker-btn {
+  background: #1a1747;
+  border: 1.5px solid var(--edge);
+  color: var(--text);
+}
+html[data-theme="high"] .emotion-btn.selected { color: #1b1640; border-color: var(--mana); box-shadow: 0 0 0 2px rgba(67, 217, 255, 0.35); }
+html[data-theme="high"] .intensity-btn.selected { background: var(--lavender); border-color: var(--lavender-dark); color: #fff; }
+html[data-theme="high"] .cal-cell { border-radius: 6px; color: var(--text-muted); }
+html[data-theme="high"] .cal-cell.empty { background: transparent; border-color: transparent; }
+html[data-theme="high"] .cal-cell.has-entry { color: var(--text); border-color: var(--edge-bright); }
+html[data-theme="high"] .cal-cell.has-entry[style*="background"] { color: #1b1640; border-color: transparent; }
+html[data-theme="high"] .cal-cell.is-today { box-shadow: 0 0 0 2px var(--gold); }
+html[data-theme="high"] .key-btn { box-shadow: 0 4px 0 #0b0926; border-radius: 6px; }
+html[data-theme="high"] .key-btn:active { box-shadow: 0 1px 0 #0b0926; }
+html[data-theme="high"] .key-btn.key-alt { background: #14123c; }
+html[data-theme="high"] .pin-dot { background: #0f0d2e; border-color: var(--edge-bright); }
+html[data-theme="high"] .pin-dot.filled { background: var(--gold); border-color: var(--gold); box-shadow: 0 0 10px rgba(255, 201, 64, 0.6); }
+html[data-theme="high"] .student-tile:hover { border-color: var(--mana); box-shadow: 0 0 16px rgba(67, 217, 255, 0.25); }
+html[data-theme="high"] .student-tile-avatar { border-color: var(--edge-bright); border-radius: 6px; }
+html[data-theme="high"] .student-tile-num { background: rgba(255, 201, 64, 0.12); color: var(--gold); }
+
+html[data-theme="high"] .shop-icon { background: rgba(255, 201, 64, 0.08); border: 1.5px solid rgba(255, 201, 64, 0.35); border-radius: 6px; }
+html[data-theme="high"] .prompt-chip { background: rgba(157, 140, 255, 0.1); border-color: rgba(157, 140, 255, 0.5); color: var(--lavender-dark); }
+html[data-theme="high"] .help-check-box { background: rgba(255, 92, 147, 0.08); border-color: rgba(255, 92, 147, 0.5); color: #ff9fc0; }
+html[data-theme="high"] .notice-banner { background: rgba(255, 201, 64, 0.1); border: 1.5px solid rgba(255, 201, 64, 0.45); color: #ffe39a; border-radius: 6px; }
+html[data-theme="high"] .reply-note { background: rgba(255, 201, 64, 0.08); border-color: rgba(255, 201, 64, 0.4); }
+html[data-theme="high"] .reply-note-title { color: var(--gold); }
+html[data-theme="high"] .amt-minus { color: #ff86ad; }
+html[data-theme="high"] .divider { background: var(--edge); }
+html[data-theme="high"] .check-group { background: rgba(10, 8, 34, 0.5); }
+
+html[data-theme="high"] .modal-backdrop { background: rgba(5, 4, 22, 0.72); }
+html[data-theme="high"] .modal-card { border-color: var(--edge-bright); }
+html[data-theme="high"] .toast { background: #2a2470; border: 1.5px solid var(--mana); }
+html[data-theme="high"] .toast-mint { background: #0f5a43; border-color: var(--mint); }
+html[data-theme="high"] .toast-peach { background: #6a2a1d; border-color: var(--peach); }
+html[data-theme="high"] .toast-lavender { background: #3b2d93; border-color: var(--lavender); }
+
+html[data-theme="high"] .levelup-box { background: linear-gradient(180deg, #2a2470 0%, #1a1747 100%); border: 1.5px solid var(--gold); }
+html[data-theme="high"] .levelup-badge {
+  width: 100px;
+  height: 112px;
+  border-radius: 0;
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+  background: linear-gradient(180deg, #ffe08a 0%, #f2a91a 100%);
+  color: #2a1700;
+  font-size: 2.3rem;
+  box-shadow: none;
+  filter: drop-shadow(0 0 14px rgba(255, 201, 64, 0.6));
+}
+html[data-theme="high"] .brand-mark-badge { background: linear-gradient(180deg, #ffd96e 0%, #f2ad1f 100%); border-radius: 6px; box-shadow: none; }
+html[data-theme="high"] .board-screen { background: transparent; }

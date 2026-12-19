@@ -24,12 +24,12 @@ async function logout() {
   }
   setStoredToken('');
   disconnectEvents();
-  setGradeBandTheme('mid');
+  setGradeBandTheme('mid', { themed: false });
   navigate('/');
 }
 
 async function renderLanding() {
-  setGradeBandTheme('mid');
+  setGradeBandTheme('mid', { themed: false });
   appEl.innerHTML = `
     <div class="container">
       <div class="hero-banner">
@@ -141,7 +141,7 @@ async function renderStudentJoinPage(classCode) {
   try {
     data = await api(`/api/classrooms/code/${encodeURIComponent(classCode)}`);
   } catch (err) {
-    setGradeBandTheme('mid');
+    setGradeBandTheme('mid', { themed: false });
     appEl.innerHTML = `
       <div class="container-narrow text-center" style="padding-top:80px;">
         <div class="card">

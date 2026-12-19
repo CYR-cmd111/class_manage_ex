@@ -96,9 +96,13 @@ export function copyText(text, successMsg = '복사되었어요!') {
   }
 }
 
-export function setGradeBandTheme(gradeBand) {
+// data-grade: 학년군에 맞춘 글자·버튼 크기
+// data-theme: 화면 분위기 (low 파스텔 마을 / mid 보드게임 모험 / high 야간 RPG)
+//   선생님 관리 화면은 themed:false로 불러서 학년과 상관없이 차분한 기본 분위기를 유지해요.
+export function setGradeBandTheme(gradeBand, { themed = true } = {}) {
   const valid = ['low', 'mid', 'high'].includes(gradeBand) ? gradeBand : 'mid';
   document.documentElement.setAttribute('data-grade', valid);
+  document.documentElement.setAttribute('data-theme', themed ? valid : 'low');
 }
 
 export function renderPinKeypadHtml(pinLength = 0) {
