@@ -1,0 +1,6 @@
+# Vercel에는 화면 파일(public/)만 올려요. 서버(server.js)와 학생 데이터는 올리지 않아요.
+server.js
+lib/
+tests/
+data/
+PRD.md
