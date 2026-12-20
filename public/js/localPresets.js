@@ -188,6 +188,7 @@ export const WORK_KINDS = {
   merchant: { id: 'merchant', label: '상인 · 가게 계산대', icon: '🏪', desc: '친구들의 매점·쿠폰 주문을 받아 승인하고, 산 물건을 건네줘요.' },
   banker: { id: 'banker', label: '은행원 · 은행 창구', icon: '🏦', desc: '반 전체 저축 현황과 이자율을 확인해요. 친구 한 명 한 명의 잔액은 보이지 않아요.' },
   treasurer: { id: 'treasurer', label: '국세청 · 공동기금 장부', icon: '📊', desc: '세금으로 모인 공동기금과 목표, 정산 기록을 확인해요.' },
+  paymaster: { id: 'paymaster', label: '위드 지급 담당 · 지급 창구', icon: '💰', desc: '선생님이 정한 한도 안에서 친구에게 위드를 주고, 제출된 과제를 확인해 보상을 줘요. 한 일은 모두 선생님께 기록으로 남아요.' },
 };
 
 export const DEFAULT_ROLE_TASK = '오늘 맡은 일을 끝까지 했어요';
@@ -199,6 +200,8 @@ export const ROLE_CATALOG = [
   { key: 'shop_helper', group: 'economy', title: '가게 도우미', icon: '🧺', kind: 'merchant', description: '우리 반 가게에서 친구가 산 물건을 건네줘요.', tasks: ['가게 주문 확인하기', '산 물건 친구에게 건네주기'] },
   { key: 'coupon_keeper', group: 'economy', title: '쿠폰 가게 주인', icon: '🎟️', kind: 'merchant', description: '쿠폰·특별권 주문을 받아 처리해요.', tasks: ['쿠폰 주문 확인하고 처리하기', '쿠폰 쓰는 날 친구에게 알려 주기'] },
   { key: 'banker', group: 'economy', title: '은행원', icon: '🏦', kind: 'banker', description: '위드 통장과 저축 확인을 돕고 경제 소식을 전해요.', tasks: ['반 저축 현황 확인하기', '이자 받는 날 친구들에게 알리기', '경제 소식 한 가지 전하기'] },
+  { key: 'paymaster', group: 'economy', title: '위드 지급 관리자', icon: '💰', kind: 'paymaster', description: '칭찬받을 일을 한 친구에게 위드를 주고, 그 이유를 꼭 적어요.', tasks: ['칭찬할 친구 찾기', '이유를 적고 위드 주기', '오늘 준 위드 선생님께 알리기'] },
+  { key: 'task_checker', group: 'economy', title: '과제 확인 관리자', icon: '📝', kind: 'paymaster', description: '친구들이 낸 과제를 확인하고 완료되면 보상 위드를 줘요.', tasks: ['제출된 과제 확인하기', '다 한 과제는 완료 확인하기', '덜 된 과제는 돌려보내며 한마디 하기'] },
   { key: 'treasurer', group: 'economy', title: '국세청장', icon: '📊', kind: 'treasurer', description: '공동기금 현황을 확인하고 예산 사용을 기록해요.', tasks: ['공동기금 금액 확인하기', '목표까지 남은 위드 알리기', '이번 주 세금 기록 살펴보기'] },
   // 교실 돌봄
   { key: 'board', group: 'care', title: '칠판 도우미', icon: '🧽', kind: 'basic', description: '수업이 끝나면 칠판을 깨끗하게 지워요.', tasks: ['쉬는 시간마다 칠판 지우기', '분필·보드마커 정리하기'] },
@@ -267,18 +270,101 @@ export const TITLES = [
   { id: 'hero', label: '위드 마을 히어로', minLevel: 6 },
 ];
 
+// ---------- 꾸미기 가게 아이템 목록 (v1.5) ----------
+// 그림은 public/js/avatars.js가 id로 그려요. 새 아이템을 넣을 때는 두 곳을 함께 고쳐 주세요.
+// slot: hat(머리) · face(얼굴) · pet(펫) · bg(배경)
+export const AVATAR_SLOTS = [
+  { id: 'hat', label: '머리 장식', icon: '👒' },
+  { id: 'face', label: '얼굴 장식', icon: '👓' },
+  { id: 'pet', label: '함께하는 펫', icon: '🐾' },
+  { id: 'bg', label: '배경', icon: '🖼️' },
+];
+
+export const AVATAR_ITEMS = [
+  // 머리 장식
+  { id: 'sprout', slot: 'hat', name: '머리 새싹', icon: '🌱', price: 40, description: '머리 위에 쏙 돋아난 귀여운 새싹' },
+  { id: 'flower', slot: 'hat', name: '꽃핀', icon: '🌼', price: 50, description: '봄날 기분 나는 데이지 꽃핀' },
+  { id: 'ribbon', slot: 'hat', name: '리본 핀', icon: '🎀', price: 50, description: '분홍빛 리본으로 한껏 멋 부리기' },
+  { id: 'straw_hat', slot: 'hat', name: '밀짚모자', icon: '👒', price: 60, description: '아바타가 쓸 수 있는 귀여운 여름 모자' },
+  { id: 'beanie', slot: 'hat', name: '털모자', icon: '🧶', price: 70, description: '방울 달린 포근한 겨울 털모자' },
+  { id: 'cap', slot: 'hat', name: '야구모자', icon: '🧢', price: 70, description: '활발한 친구에게 어울리는 빨간 모자' },
+  { id: 'party_hat', slot: 'hat', name: '고깔 파티모자', icon: '🥳', price: 80, description: '생일이나 축하하는 날 딱!' },
+  { id: 'chef_hat', slot: 'hat', name: '요리사 모자', icon: '🍳', price: 100, description: '폭신폭신 하얀 요리사 모자' },
+  { id: 'headphones', slot: 'hat', name: '헤드폰', icon: '🎧', price: 120, description: '음악을 사랑하는 친구의 보라색 헤드폰' },
+  { id: 'santa_hat', slot: 'hat', name: '산타 모자', icon: '🎅', price: 120, description: '선물을 나눠 주는 산타 모자' },
+  { id: 'grad_cap', slot: 'hat', name: '학사모', icon: '🎓', price: 150, description: '공부 박사에게 어울리는 학사모' },
+  { id: 'crown', slot: 'hat', name: '왕관', icon: '👑', price: 180, description: '반짝반짝 빛나는 마을 왕관' },
+  { id: 'wizard_hat', slot: 'hat', name: '마법사 모자', icon: '🪄', price: 200, description: '별이 박힌 신비한 마법사 모자' },
+  { id: 'halo', slot: 'hat', name: '천사 고리', icon: '😇', price: 220, description: '머리 위에 떠 있는 황금빛 고리' },
+  // 얼굴 장식
+  { id: 'bandaid', slot: 'face', name: '씩씩 밴드', icon: '🩹', price: 30, description: '넘어져도 씩씩한 친구의 반창고' },
+  { id: 'star_sticker', slot: 'face', name: '반짝 별 스티커', icon: '✨', price: 40, description: '눈가에 붙이는 반짝 별 스티커' },
+  { id: 'blush_hearts', slot: 'face', name: '하트 볼터치', icon: '💗', price: 50, description: '볼에 하트가 몽글몽글' },
+  { id: 'round_glasses', slot: 'face', name: '동그란 안경', icon: '👓', price: 60, description: '똑똑해 보이는 동그란 안경' },
+  { id: 'mustache', slot: 'face', name: '멋쟁이 콧수염', icon: '🥸', price: 70, description: '웃음이 터지는 멋쟁이 콧수염' },
+  { id: 'sunglasses', slot: 'face', name: '선글라스', icon: '🕶️', price: 90, description: '햇빛도 문제없는 멋진 선글라스' },
+  { id: 'heart_glasses', slot: 'face', name: '하트 안경', icon: '💖', price: 110, description: '사랑이 넘치는 하트 모양 안경' },
+  { id: 'star_glasses', slot: 'face', name: '별 안경', icon: '⭐', price: 110, description: '무대 위 스타처럼 반짝이는 안경' },
+  // 함께하는 펫
+  { id: 'chick_pet', slot: 'pet', name: '삐약이 펫', icon: '🐥', price: 100, description: '졸졸 따라오는 노란 병아리' },
+  { id: 'butterfly', slot: 'pet', name: '나비 펫', icon: '🦋', price: 100, description: '팔랑팔랑 곁을 맴도는 나비' },
+  { id: 'hamster', slot: 'pet', name: '햄스터 펫', icon: '🐹', price: 120, description: '볼이 통통한 햄스터 친구' },
+  { id: 'turtle', slot: 'pet', name: '거북이 펫', icon: '🐢', price: 120, description: '느려도 끝까지 가는 거북이' },
+  { id: 'bear', slot: 'pet', name: '아기 곰 펫', icon: '🧸', price: 140, description: '옆을 지켜주는 포근한 곰 친구' },
+  { id: 'kitty', slot: 'pet', name: '아기 고양이 펫', icon: '🐱', price: 140, description: '야옹! 새침한 아기 고양이' },
+  { id: 'puppy', slot: 'pet', name: '강아지 펫', icon: '🐶', price: 140, description: '꼬리를 흔드는 다정한 강아지' },
+  { id: 'octopus', slot: 'pet', name: '문어 펫', icon: '🐙', price: 150, description: '다리가 여덟 개라 뭐든 척척' },
+  { id: 'bunny', slot: 'pet', name: '별빛 토끼 펫', icon: '🐰', price: 160, description: '통통 튀는 귀여운 토끼 친구' },
+  { id: 'penguin', slot: 'pet', name: '펭귄 펫', icon: '🐧', price: 160, description: '뒤뚱뒤뚱 남극에서 온 친구' },
+  { id: 'dino', slot: 'pet', name: '아기 공룡 펫', icon: '🦖', price: 220, description: '크앙! 용감한 아기 공룡' },
+  { id: 'unicorn', slot: 'pet', name: '유니콘 펫', icon: '🦄', price: 300, description: '무지갯빛 갈기의 전설 속 친구' },
+  { id: 'dragon', slot: 'pet', name: '아기 용 펫', icon: '🐉', price: 350, description: '마을을 지키는 아기 용' },
+  // 배경 (크림 배경은 처음부터 무료)
+  { id: 'sky', slot: 'bg', name: '뭉게구름 하늘', icon: '☁️', price: 110, description: '파란 하늘에 뭉게구름이 둥실' },
+  { id: 'mint', slot: 'bg', name: '민트 숲 배경', icon: '🌿', price: 110, description: '상쾌한 연두빛 숲속 마을 배경' },
+  { id: 'sunset', slot: 'bg', name: '노을 언덕 배경', icon: '🌅', price: 110, description: '따뜻한 복숭아빛 마을 배경' },
+  { id: 'lavender', slot: 'bg', name: '라벤더 꿈 배경', icon: '💜', price: 110, description: '보랏빛 꿈속처럼 포근한 배경' },
+  { id: 'ocean', slot: 'bg', name: '푸른 바다 배경', icon: '🌊', price: 140, description: '찰랑이는 파도가 있는 바다' },
+  { id: 'sakura', slot: 'bg', name: '벚꽃 배경', icon: '🌸', price: 150, description: '꽃잎이 흩날리는 봄날' },
+  { id: 'snow', slot: 'bg', name: '눈 오는 날 배경', icon: '❄️', price: 150, description: '소복소복 눈이 내려요' },
+  { id: 'candy', slot: 'bg', name: '사탕 나라 배경', icon: '🍭', price: 160, description: '달콤한 줄무늬 사탕 나라' },
+  { id: 'night', slot: 'bg', name: '밤하늘 배경', icon: '🌙', price: 180, description: '달과 별이 반짝이는 밤' },
+  { id: 'rainbow', slot: 'bg', name: '무지개 배경', icon: '🌈', price: 200, description: '일곱 빛깔 무지개가 떴어요' },
+  { id: 'space', slot: 'bg', name: '우주 배경', icon: '🪐', price: 250, description: '행성이 떠 있는 우주 여행' },
+  { id: 'gold', slot: 'bg', name: '황금 배경', icon: '🏆', price: 300, description: '최고의 친구만 가질 수 있는 황금빛' },
+];
+
+// 꾸미기 아이템이 늘어나면 이 숫자를 올려 주세요: 예전 학급 가게에도 새 아이템이 한 번 채워져요
+export const AVATAR_CATALOG_VERSION = 2;
+
+export function findAvatarItem(id) {
+  return AVATAR_ITEMS.find((a) => a.id === id) || null;
+}
+
+export function avatarShopItem(a) {
+  return {
+    name: a.name,
+    category: 'avatar',
+    price: a.price,
+    stock: 99,
+    icon: a.icon,
+    description: a.description,
+    avatarSlot: a.slot,
+    avatarItemId: a.id,
+  };
+}
+
+function avatarShopItems() {
+  return AVATAR_ITEMS.map(avatarShopItem);
+}
+
 export const STARTER_SHOP_ITEMS = [
   { name: '짝꿍·자리 선택권', category: 'privilege', price: 150, stock: 10, icon: '💺', description: '다음 자리 바꿀 때 원하는 자리를 먼저 골라요!' },
   { name: '자유시간 10분 쿠폰', category: 'coupon', price: 100, stock: 20, icon: '🎮', description: '쉬는/창체 시간에 즐겁게 자유시간을 써요.' },
   { name: '발표 패스권 (1회)', category: 'coupon', price: 120, stock: 10, icon: '🎟️', description: '한 번 쉬어가고 싶을 때 사용할 수 있어요.' },
   { name: '선생님 칭찬 편지', category: 'privilege', price: 80, stock: 15, icon: '💌', description: '선생님이 직접 써 주는 응원 카드!' },
-  { name: '밀짚모자', category: 'avatar', price: 60, stock: 99, icon: '👒', description: '아바타가 쓸 수 있는 귀여운 여름 모자', avatarSlot: 'hat', avatarItemId: 'straw_hat' },
-  { name: '왕관', category: 'avatar', price: 180, stock: 99, icon: '👑', description: '반짝반짝 빛나는 마을 왕관', avatarSlot: 'hat', avatarItemId: 'crown' },
-  { name: '꽃핀', category: 'avatar', price: 50, stock: 99, icon: '🌼', description: '봄날 기분 나는 데이지 꽃핀', avatarSlot: 'hat', avatarItemId: 'flower' },
-  { name: '아기 곰 펫', category: 'avatar', price: 140, stock: 99, icon: '🧸', description: '옆을 지켜주는 포근한 곰 친구', avatarSlot: 'pet', avatarItemId: 'bear' },
-  { name: '별빛 토끼 펫', category: 'avatar', price: 160, stock: 99, icon: '🐰', description: '통통 튀는 귀여운 토끼 친구', avatarSlot: 'pet', avatarItemId: 'bunny' },
-  { name: '노을 언덕 배경', category: 'avatar', price: 110, stock: 99, icon: '🌅', description: '따뜻한 복숭아빛 마을 배경', avatarSlot: 'bg', avatarItemId: 'sunset' },
-  { name: '민트 숲 배경', category: 'avatar', price: 110, stock: 99, icon: '🌿', description: '상쾌한 연두빛 숲속 마을 배경', avatarSlot: 'bg', avatarItemId: 'mint' },
+  // 꾸미기 가게 상품은 아래 AVATAR_ITEMS 목록에서 자동으로 만들어져요
+  ...avatarShopItems(),
   // 칭호샵: 상품 이름이 곧 칭호가 돼요
   { name: '무지개 친구', category: 'title', price: 80, stock: 99, icon: '🌈', description: '누구와도 사이좋게 지내는 친구에게 어울려요.' },
   { name: '책벌레 박사', category: 'title', price: 120, stock: 99, icon: '📚', description: '책을 사랑하는 마음을 칭호로 뽐내요.' },
@@ -297,7 +383,7 @@ export const SHOP_SECTIONS = [
   { id: 'title', label: '칭호샵', icon: '🏷️', categories: ['title'], desc: '위드로 특별한 칭호를 사서 내 이름 위에 달아요.' },
   { id: 'coupon', label: '쿠폰샵', icon: '🎟️', categories: ['coupon', 'privilege'], desc: '자유시간·자리 선택처럼 우리 반에서 쓰는 쿠폰과 특별권' },
   { id: 'snack', label: '매점', icon: '🍬', categories: ['snack'], desc: '간식·학용품을 사면 선생님이 직접 건네줘요.' },
-  { id: 'avatar', label: '꾸미기 가게', icon: '👒', categories: ['avatar'], desc: '아바타 모자·펫·배경' },
+  { id: 'avatar', label: '꾸미기 가게', icon: '👒', categories: ['avatar'], desc: '아바타 머리 장식·얼굴 장식·펫·배경' },
 ];
 
 export const SHOP_CATEGORIES = ['title', 'coupon', 'privilege', 'snack', 'avatar'];

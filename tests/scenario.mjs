@@ -20,7 +20,7 @@ export async function runScenario(call, label) {
   r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
   ok(r.s === 200 && r.j.students.length === 8, '대시보드');
   const st = r.j.students;
-  ok(r.j.advanced && r.j.advanced.enableTransfer === false, '중학년 기본값: 송금 꺼짐');
+  ok(r.j.advanced && r.j.advanced.enableCredit === false && !('transfers' in r.j), '중학년 기본값: 신용등급 꺼짐 · 송금 없음');
 
   r = await call('POST', `/api/teacher/classrooms/${cid}/role-checks`, { checks: st.map((s) => ({ studentId: s.id, status: 'done' })) }, T);
   ok(r.j.xpAwardedCount === st.length, '역할 체크 XP 지급');
@@ -111,39 +111,16 @@ export async function runScenario(call, label) {
   r = await call('GET', '/api/board/with-3-2');
   ok(r.s === 200 && !JSON.stringify(r.j).includes('고마웠어요'), '전자칠판에 일기 내용 노출 안 됨');
 
-  // --- Phase 3: 송금 ---
+  // --- 송금 기능은 v1.5에서 없앰 ---
   r = await call('POST', '/api/student/transfers', { toStudentId: st[1].id, amount: 10 }, S1);
-  ok(r.s === 400, '송금 꺼진 반에서는 송금 불가', r.s);
-  await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { enableTransfer: true, transferNeedsApproval: true, transferDailyLimit: 50, enableCredit: true }, T);
-  const b1 = (await call('GET', '/api/student/home', null, S1)).j.student.balance;
-  const b2 = (await call('GET', '/api/student/home', null, S2)).j.student.balance;
-  r = await call('POST', '/api/student/transfers', { toStudentId: st[0].id, amount: 5 }, S1);
-  ok(r.s === 400, '나에게 송금 불가', r.s);
-  r = await call('POST', '/api/student/transfers', { toStudentId: st[1].id, amount: 30, memo: '연필 고마워' }, S1);
-  ok((r.s === 200 || r.s === 201) && r.j.transfer.status === 'pending', '송금 신청 (승인 대기)', r.s);
-  const trf1 = r.j.transfer.id;
-  ok((await call('GET', '/api/student/home', null, S1)).j.student.balance === b1, '승인 전에는 위드가 안 빠짐');
-  r = await call('POST', '/api/student/transfers', { toStudentId: st[1].id, amount: 30 }, S1);
-  ok(r.s === 400, '하루 송금 한도 초과 거절', r.s);
-  r = await call('POST', `/api/teacher/transfers/${trf1}/process`, { action: 'approve' }, O);
-  ok(r.s === 404, '다른 선생님은 송금 승인 불가', r.s);
-  r = await call('POST', `/api/teacher/transfers/${trf1}/process`, { action: 'approve' }, T);
-  ok(r.s === 200 && r.j.transfer.status === 'completed', '선생님 송금 승인', r.s);
-  ok((await call('GET', '/api/student/home', null, S1)).j.student.balance === b1 - 30, '보낸 학생 -30');
-  ok((await call('GET', '/api/student/home', null, S2)).j.student.balance === b2 + 30, '받은 학생 +30');
-  r = await call('POST', `/api/teacher/transfers/${trf1}/process`, { action: 'approve' }, T);
-  ok(r.s === 409, '같은 송금 두 번 승인 방지', r.s);
-  r = await call('POST', '/api/student/transfers', { toStudentId: st[0].id, amount: 5 }, S2);
-  const trf2 = r.j.transfer.id;
-  r = await call('POST', `/api/student/transfers/${trf2}/cancel`, {}, S1);
-  ok(r.s === 404, '다른 학생의 송금은 취소 불가', r.s);
-  r = await call('POST', `/api/student/transfers/${trf2}/cancel`, {}, S2);
-  ok(r.s === 200 && r.j.transfer.status === 'canceled', '내 송금 신청 취소', r.s);
+  ok(r.s === 404, '친구 송금 API 없음', r.s);
+  await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { enableTransfer: true, enableCredit: true }, T);
+  r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
+  ok(r.j.advanced.enableTransfer === undefined, '설정으로 송금을 다시 켤 수 없음');
 
   // --- Phase 3: 신용등급 ---
   home = (await call('GET', '/api/student/home', null, S1)).j;
   ok(home.credit && ['A', 'B', 'C', 'D'].includes(home.credit.grade), `신용등급 계산 (${home.credit?.grade}, ${home.credit?.score}점)`);
-  ok(home.classmates.length === 7 && !home.classmates.some((c) => c.id === st[0].id), '송금용 친구 목록 (나 제외)');
   r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
   ok(Object.keys(r.j.credits).length === 8, '선생님 화면에 반 전체 신용등급');
   const savBefore = home.student.savingsBalance;
@@ -175,8 +152,6 @@ export async function runScenario(call, label) {
   r = await call('POST', `/api/teacher/classrooms/${cid}/season/close`, { confirmText: '틀린 이름', resetMoney: true }, T);
   ok(r.s === 400, '학급 이름이 틀리면 시즌 마무리 거절', r.s);
   const xpBefore = (await call('GET', '/api/student/home', null, S1)).j.student.xp;
-  r = await call('POST', '/api/student/transfers', { toStudentId: st[0].id, amount: 5 }, S2);
-  const pendingTrf = r.j.transfer.id;
   r = await call('POST', `/api/teacher/classrooms/${cid}/season/close`, { confirmText: '3학년 2반 해바라기 마을', resetMoney: true, resetXp: false, nextSeasonName: '2학기' }, T);
   ok(r.s === 200 && r.j.season.students.length === 8, '시즌 마무리 & 명예의 전당 저장', r.s);
   home = (await call('GET', '/api/student/home', null, S1)).j;
@@ -185,7 +160,6 @@ export async function runScenario(call, label) {
   ok(home.seasonRecords.length === 1 && home.seasonRecords[0].xp === xpBefore, '학생: 지난 시즌 내 기록');
   ok(!JSON.stringify(home.seasonRecords).includes(st[1].name), '학생은 다른 친구의 시즌 기록을 못 봄');
   r = await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T);
-  ok(r.j.transfers.find((t) => t.id === pendingTrf)?.status === 'rejected', '시즌 마무리 시 대기 송금 반려');
   ok(r.j.advanced.seasonName === '2학기' && r.j.classroom.classFund === 0, '새 시즌 이름 & 공동 기금 초기화');
 
   // --- v1.3: 내가 직접 쓰는 감정 ---
@@ -344,6 +318,140 @@ export async function runScenario(call, label) {
   await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { allowTitleProposals: false }, T);
   r = await call('POST', '/api/student/title-proposals', { label: '꺼진 제안' }, S1);
   ok(r.s === 403, '선생님이 칭호 제안을 끄면 거절', r.s);
+
+  // --- v1.5: 꾸미기 가게 아이템 확장 (머리·얼굴·펫·배경) ---
+  home = (await call('GET', '/api/student/home', null, S1)).j;
+  const avItems = home.shopItems.filter((i) => i.category === 'avatar');
+  ok(avItems.length >= 40, `예전 학급 꾸미기 가게에도 새 아이템 채워짐 (${avItems.length}개)`);
+  ok(['hat', 'face', 'pet', 'bg'].every((sl) => avItems.some((i) => i.avatarSlot === sl)), '머리·얼굴·펫·배경 아이템 모두 있음');
+  await call('POST', `/api/teacher/classrooms/${cid}/manual-reward`, { studentIds: [st[0].id], moneyAmount: 500, reason: '꾸미기 시험' }, T);
+  const sun = avItems.find((i) => i.avatarItemId === 'sunglasses');
+  r = await call('POST', '/api/student/purchases', { itemId: sun.id }, S1);
+  ok(r.s === 200 || r.s === 201, '선글라스 구매 신청', r.s);
+  await call('POST', `/api/teacher/purchases/${r.j.purchase.id}/process`, { action: 'approve' }, T);
+  home = (await call('GET', '/api/student/home', null, S1)).j;
+  ok(home.student.ownedAvatarItems.includes('sunglasses') && home.student.avatar.face === 'sunglasses', '승인하면 얼굴 장식 바로 착용');
+  r = await call('POST', '/api/student/avatar', { hat: 'sunglasses' }, S1);
+  ok(r.j.student.avatar.hat !== 'sunglasses', '얼굴 장식을 머리 칸에는 못 씀');
+  r = await call('POST', '/api/student/avatar', { pet: 'dragon' }, S1);
+  ok(r.j.student.avatar.pet !== 'dragon', '안 산 펫은 못 씀');
+  r = await call('POST', '/api/student/avatar', { face: null }, S1);
+  ok(r.j.student.avatar.face === null, '얼굴 장식 벗기');
+  const dragon = avItems.find((i) => i.avatarItemId === 'dragon');
+  await call('DELETE', `/api/teacher/shop-items/${dragon.id}`, null, T);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { category: 'avatar', avatarItemId: 'sunglasses' }, T);
+  ok(r.s === 409, '이미 진열된 꾸미기 아이템은 중복 진열 불가', r.s);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { category: 'avatar', avatarItemId: 'laser_sword' }, T);
+  ok(r.s === 400, '목록에 없는 꾸미기 아이템은 진열 불가', r.s);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { category: 'avatar', avatarItemId: 'dragon', price: 500 }, T);
+  ok((r.s === 200 || r.s === 201) && r.j.item.price === 500 && r.j.item.avatarSlot === 'pet', '지운 꾸미기 아이템을 새 가격으로 다시 진열', r.s);
+
+  // --- v1.5: 과제 · 위드 지급 담당(1인1역) · 감사 로그 ---
+  r = await call('POST', `/api/teacher/classrooms/${cid}/assignments`, { title: '수학 익힘책 12쪽', description: '풀고 사진 대신 한 줄 소감', dueDate: '2099-01-01', rewardWid: 20, rewardXp: 5 }, T);
+  ok(r.s === 201 || r.s === 200, '선생님 과제 만들기', r.s);
+  const asg1 = r.j.assignment.id;
+  r = await call('POST', `/api/teacher/classrooms/${cid}/assignments`, { title: '남의 반 과제' }, O);
+  ok(r.s === 404, '다른 선생님은 우리 반 과제 못 만듦', r.s);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/assignments`, { title: '' }, T);
+  ok(r.s === 400, '과제 이름 없으면 거절', r.s);
+  home = (await call('GET', '/api/student/home', null, S1)).j;
+  ok(home.assignments.some((x) => x.id === asg1 && x.my === null), '학생 화면에 과제 보임');
+  r = await call('POST', `/api/student/assignments/${asg1}/submit`, { note: '다 풀었어요' }, S1);
+  ok(r.s === 200 && r.j.submission.status === 'submitted', '학생 과제 제출', r.s);
+  const sub1 = r.j.submission.id;
+  // 위드 지급 담당 역할 만들기 → st[2]에게 맡기기
+  r = await call('POST', `/api/teacher/classrooms/${cid}/roles`, { title: '과제 확인 관리자', kind: 'paymaster', salary: 30 }, T);
+  const payRole = r.j.role.id;
+  await call('PATCH', `/api/teacher/students/${st[2].id}`, { roleId: payRole }, T);
+  const P = await login({ classCode: 'with-3-2', studentId: st[2].id, pin: '1234' });
+  home = (await call('GET', '/api/student/home', null, P)).j;
+  ok(home.work?.kind === 'paymaster' && home.work.paymaster?.queue.some((q) => q.id === sub1), '지급 담당: 확인할 과제 목록');
+  // 지급 담당이 아닌 학생은 위드를 줄 수 없음
+  r = await call('POST', '/api/student/work/grant', { studentIds: [st[3].id], amount: 5, reason: '도와줌' }, S2);
+  ok(r.s === 403, '담당이 아닌 학생은 위드 지급 불가', r.s);
+  r = await call('POST', '/api/student/work/assignments/review', { submissionId: sub1, action: 'approve' }, S2);
+  ok(r.s === 403, '담당이 아닌 학생은 과제 확인 불가', r.s);
+  const b0 = (await call('GET', '/api/student/home', null, S1)).j.student.balance;
+  r = await call('POST', '/api/student/work/assignments/review', { submissionId: sub1, action: 'approve' }, P);
+  ok(r.s === 200 && r.j.submission.status === 'approved', '지급 담당: 과제 완료 확인', r.s);
+  ok((await call('GET', '/api/student/home', null, S1)).j.student.balance === b0 + 20, '과제 보상 위드 지급 (+20)');
+  r = await call('POST', '/api/student/work/assignments/review', { submissionId: sub1, action: 'approve' }, P);
+  ok(r.s === 409, '같은 과제 두 번 보상 방지', r.s);
+  r = await call('POST', `/api/student/assignments/${asg1}/submit`, {}, P);
+  const ownSub = r.j.submission.id;
+  r = await call('POST', '/api/student/work/assignments/review', { submissionId: ownSub, action: 'approve' }, P);
+  ok(r.s === 403, '지급 담당도 자기 과제는 확인 못 함', r.s);
+  r = await call('POST', `/api/teacher/assignments/${asg1}/review`, { submissionId: ownSub, action: 'return', comment: '조금 더 써 봐요' }, T);
+  ok(r.s === 200 && r.j.submissions[0].status === 'returned', '선생님 과제 돌려보내기', r.s);
+  // 선생님: 제출 없이 여러 명 한꺼번에 완료 체크
+  r = await call('POST', `/api/teacher/assignments/${asg1}/review`, { studentIds: [st[0].id, st[3].id, st[4].id], action: 'approve' }, T);
+  ok(r.s === 200 && r.j.done === 2 && r.j.skipped === 1, '선생님 여러 명 완료 체크 (이미 완료는 건너뜀)', JSON.stringify(r.j).slice(0, 80));
+  r = await call('POST', `/api/teacher/assignments/${asg1}/review`, { studentIds: [st[3].id], action: 'approve' }, O);
+  ok(r.s === 404, '다른 선생님은 과제 확인 불가', r.s);
+  // 지급 담당: 위드 주기 (한도)
+  await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { paymasterMaxPerGrant: 10, paymasterDailyLimit: 25 }, T);
+  r = await call('POST', '/api/student/work/grant', { studentIds: [st[3].id], amount: 11, reason: '청소 도움' }, P);
+  ok(r.s === 400, '1회 한도 넘으면 거절', r.s);
+  r = await call('POST', '/api/student/work/grant', { studentIds: [st[3].id], amount: 5, reason: '' }, P);
+  ok(r.s === 400, '이유 없으면 거절', r.s);
+  r = await call('POST', '/api/student/work/grant', { studentIds: [st[2].id], amount: 5, reason: '나' }, P);
+  ok(r.s === 403, '지급 담당은 자기에게 못 줌', r.s);
+  const b3 = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.students.find((x) => x.id === st[3].id).balance;
+  r = await call('POST', '/api/student/work/grant', { studentIds: [st[3].id, st[4].id], amount: 10, reason: '청소 도움' }, P);
+  ok(r.s === 200 && r.j.total === 20, '지급 담당: 친구 2명에게 위드 지급', r.s);
+  ok((await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.students.find((x) => x.id === st[3].id).balance === b3 + 10, '받은 친구 +10');
+  r = await call('POST', '/api/student/work/grant', { studentIds: [st[3].id], amount: 10, reason: '또 도움' }, P);
+  ok(r.s === 400, '하루 한도 넘으면 거절', r.s);
+  // 감사 로그
+  r = await call('GET', `/api/teacher/classrooms/${cid}/audit?who=role`, null, T);
+  ok(r.s === 200 && r.j.rows.length > 0 && r.j.rows.every((x) => x.byRoleStudent), '감사 로그: 1인1역 학생 기록만 보기', r.s);
+  ok(r.j.rows.some((x) => x.kind === 'money' && x.actor.id === st[2].id && x.amount === 10), '감사 로그: 지급 담당이 준 위드 기록');
+  ok(r.j.rows.some((x) => x.kind === 'action' && x.summary.includes('위드 지급')), '감사 로그: 지급 담당 행동 기록');
+  ok(r.j.rows.some((x) => x.kind === 'money' && x.actor.id === merchantStu.id && x.amount < 0), '감사 로그: 상인이 판매(차감)한 기록');
+  ok(r.j.roleSummaryToday.given >= 40, '감사 로그: 오늘 학생 담당자가 준 위드 합계', r.j.roleSummaryToday.given);
+  r = await call('GET', `/api/teacher/classrooms/${cid}/audit?kind=action`, null, T);
+  const acts = r.j.rows.map((x) => x.summary).join(' | ');
+  ok(acts.includes('과제 만들기') && acts.includes('역할 배정') && acts.includes('지급 담당 1회 한도'), '감사 로그: 선생님 변경 기록(과제·역할·설정)', acts.slice(0, 120));
+  ok(!r.j.rows.some((x) => /\d{4}/.test(x.summary) && x.summary.includes('비밀번호')), '감사 로그에 비밀번호 숫자 없음');
+  r = await call('GET', `/api/teacher/classrooms/${cid}/audit`, null, O);
+  ok(r.s === 404, '다른 선생님은 감사 로그 못 봄', r.s);
+  r = await call('GET', `/api/teacher/classrooms/${cid}/audit`, null, S1);
+  ok(r.s === 401 || r.s === 403, '학생은 감사 로그 못 봄', r.s);
+  // 과제 마감·삭제
+  r = await call('PATCH', `/api/teacher/assignments/${asg1}`, { status: 'closed' }, T);
+  r = await call('POST', `/api/student/assignments/${asg1}/submit`, {}, S2);
+  ok(r.s === 400, '마감된 과제는 제출 불가', r.s);
+  r = await call('DELETE', `/api/teacher/assignments/${asg1}`, null, T);
+  ok(r.s === 200 && !(await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.assignments.some((x) => x.id === asg1), '과제 삭제');
+
+  // --- v1.5: 선생님이 학생 비밀번호 초기화 (1명 / 반 전체) ---
+  r = await call('POST', `/api/teacher/students/${st[0].id}/reset-pin`, { pin: '4321' }, O);
+  ok(r.s === 404, '다른 선생님은 우리 반 비밀번호 초기화 불가', r.s);
+  r = await call('POST', `/api/teacher/students/${st[0].id}/reset-pin`, { pin: '12a4' }, T);
+  ok(r.s === 400, '4자리 숫자가 아니면 거절', r.s);
+  r = await call('POST', `/api/teacher/students/${st[0].id}/reset-pin`, { pin: '4321' }, T);
+  ok(r.s === 200 && r.j.pin === '4321', '학생 1명 비밀번호 초기화', r.s);
+  r = await call('GET', '/api/student/home', null, S1);
+  ok(r.s === 401, '초기화하면 그 학생이 로그인해 둔 화면은 로그아웃', r.s);
+  ok((await call('GET', '/api/student/home', null, S2)).s === 200, '다른 학생 로그인은 그대로');
+  r = await call('POST', '/api/student/login', { classCode: 'with-3-2', studentId: st[0].id, pin: '1234' });
+  ok(r.s === 401, '예전 비밀번호로는 못 들어감', r.s);
+  ok(Boolean(await login({ classCode: 'with-3-2', studentId: st[0].id, pin: '4321' })), '새 비밀번호로 로그인');
+  r = await call('POST', `/api/teacher/students/${st[1].id}/reset-pin`, { random: true }, T);
+  ok(r.s === 200 && /^\d{4}$/.test(r.j.pin), '무작위 비밀번호로 초기화', r.j.pin);
+  ok(Boolean(await login({ classCode: 'with-3-2', studentId: st[1].id, pin: r.j.pin })), '무작위 비밀번호로 로그인');
+  r = await call('POST', `/api/teacher/classrooms/${cid}/reset-pins`, { mode: 'random' }, O);
+  ok(r.s === 404, '다른 선생님은 반 전체 초기화 불가', r.s);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/reset-pins`, { mode: 'random' }, T);
+  const activeCount = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.students.filter((x) => x.status === 'active').length;
+  ok(r.s === 200 && r.j.count === activeCount && r.j.results.every((x) => /^\d{4}$/.test(x.pin)), '반 전체 무작위 초기화', r.s);
+  const pick = r.j.results[2];
+  ok(Boolean(await login({ classCode: 'with-3-2', studentId: pick.studentId, pin: pick.pin })), '반 전체 초기화 후 새 번호로 로그인');
+  r = await call('POST', `/api/teacher/classrooms/${cid}/reset-pins`, { mode: 'same', pin: '1234' }, T);
+  ok(r.s === 200 && r.j.results.every((x) => x.pin === '1234'), '반 전체 같은 번호(1234)로 초기화', r.s);
+  ok(Boolean(await login({ classCode: 'with-3-2', studentId: st[0].id, pin: '1234' })), '1234로 다시 로그인');
+  r = await call('GET', `/api/teacher/classrooms/${cid}/audit?kind=action`, null, T);
+  ok(r.j.rows.some((x) => x.summary.includes('비밀번호 초기화')) && !JSON.stringify(r.j).includes('4321'), '감사 로그: 비밀번호 초기화 기록 (번호는 안 남김)');
 
   console.log(`[${label}] 통과 ${pass} / 실패 ${failures.length}`);
   failures.forEach((f) => console.log(`   ❌ ${f}`));

@@ -100,7 +100,7 @@ async function renderLanding() {
 const DEMO_BAND_INFO = {
   low: { look: '파스텔 마을 · 큰 버튼 · 쉬운 말', who: '1학년 1반 새싹 마을' },
   mid: { look: '보드게임 모험지도 · 오늘의 미션 카드', who: '3학년 2반 해바라기 마을' },
-  high: { look: '밤하늘 RPG 상태창 · 일일 퀘스트 · 은행·송금', who: '5학년 1반 별빛 마을' },
+  high: { look: '밤하늘 RPG 상태창 · 일일 퀘스트 · 은행·신용등급', who: '5학년 1반 별빛 마을' },
 };
 
 function demoBand() {
@@ -315,6 +315,7 @@ function openPinModal(classroom, student) {
         <div class="mt-3">
           <button type="button" class="btn btn-ghost btn-sm" id="pin-cancel-btn">다른 친구 고르기</button>
         </div>
+        <p class="small text-soft" style="margin:10px 0 0;">🔑 비밀번호를 잊었다면 선생님께 말해 주세요. 새 번호로 바꿔 주실 거예요.</p>
       </div>
     `,
       { onClose: () => window.removeEventListener('keydown', onKey) }

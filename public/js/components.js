@@ -132,9 +132,12 @@ export function txTypeLabel(type, terms) {
     reversal: { label: '거래 취소', cls: '' },
     savings_in: { label: '저축 입금', cls: 'pill-sky' },
     savings_out: { label: '저축 출금', cls: 'pill-sky' },
+    // 예전(v1.4까지) 송금 기록을 보여 주기 위해 남겨 둠
     transfer_in: { label: '받은 송금', cls: 'pill-mint' },
     transfer_out: { label: '보낸 송금', cls: 'pill-peach' },
     season_reset: { label: '시즌 마무리', cls: 'pill-lavender' },
+    task: { label: '과제 보상', cls: 'pill-mint' },
+    role_grant: { label: '담당자 지급', cls: 'pill-lavender' },
   };
   return map[type] || { label: type, cls: '' };
 }

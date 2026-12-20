@@ -1,4 +1,4 @@
-// Phase 3 (심화 운영) 공통 규칙: 학생 간 송금 · 신용등급 · 월간 회고 카드 · 학부모 리포트 · 시즌 마무리
+// Phase 3 (심화 운영) 공통 규칙: 신용등급 · 월간 회고 카드 · 학부모 리포트 · 시즌 마무리
 // 서버(server.js)와 브라우저 단독 모드(localBackend.js)가 이 파일 하나를 함께 씁니다.
 // 화면(DOM)이나 저장 방식에 의존하지 않고, 넘겨받은 db 객체만 읽고 고칩니다.
 //
@@ -10,6 +10,10 @@ import {
   BADGES,
   STARTER_SHOP_ITEMS,
   SHOP_CATEGORIES,
+  AVATAR_ITEMS,
+  AVATAR_CATALOG_VERSION,
+  avatarShopItem,
+  findAvatarItem,
   computeLevelFromXp,
   resolveTitleLabel,
   shopTitleId,
@@ -57,26 +61,23 @@ function daysInMonthSoFar(month, today) {
 }
 
 export function ensureAdvancedTables(db) {
-  if (!Array.isArray(db.transfers)) db.transfers = [];
   if (!Array.isArray(db.seasons)) db.seasons = [];
   if (!Array.isArray(db.roleReports)) db.roleReports = []; // v1.4 1인1역 업무 보고
   if (!Array.isArray(db.titleProposals)) db.titleProposals = []; // v1.4 학생 칭호 제안
   return db;
 }
 
-// 학년군별 기본값: 송금·신용은 고학년만 기본으로 켜짐 (PRD 2장)
+// 학년군별 기본값: 신용등급은 고학년만 기본으로 켜짐 (PRD 2장)
+// (학생 간 송금 기능은 v1.5에서 없앴어요)
 const ADV_DEFAULTS = {
-  low: { enableTransfer: false, enableCredit: false },
-  mid: { enableTransfer: false, enableCredit: false },
-  high: { enableTransfer: true, enableCredit: true },
+  low: { enableCredit: false },
+  mid: { enableCredit: false },
+  high: { enableCredit: true },
 };
 
 export function advancedSettings(cls) {
   const base = ADV_DEFAULTS[cls.gradeBand] || ADV_DEFAULTS.mid;
   return {
-    enableTransfer: cls.enableTransfer ?? base.enableTransfer,
-    transferNeedsApproval: cls.transferNeedsApproval ?? true,
-    transferDailyLimit: Number(cls.transferDailyLimit ?? 100),
     enableCredit: cls.enableCredit ?? base.enableCredit,
     seasonName: cls.seasonName || '1학기',
     seasonStartedAt: cls.seasonStartedAt || cls.createdAt,
@@ -85,11 +86,6 @@ export function advancedSettings(cls) {
 
 // 교사 설정 화면에서 넘어온 값 중 Phase 3 항목만 골라 안전하게 반영
 export function applyAdvancedSettings(cls, body) {
-  if (body.enableTransfer !== undefined) cls.enableTransfer = Boolean(body.enableTransfer);
-  if (body.transferNeedsApproval !== undefined) cls.transferNeedsApproval = Boolean(body.transferNeedsApproval);
-  if (body.transferDailyLimit !== undefined) {
-    cls.transferDailyLimit = Math.max(1, Math.min(10000, Math.round(Number(body.transferDailyLimit) || 100)));
-  }
   if (body.enableCredit !== undefined) cls.enableCredit = Boolean(body.enableCredit);
   if (body.seasonName !== undefined && String(body.seasonName).trim()) {
     cls.seasonName = String(body.seasonName).trim().slice(0, 30);
@@ -135,6 +131,46 @@ export function seedShopSections(db, genId) {
     changed = true;
   }
   return changed;
+}
+
+// 꾸미기 아이템이 늘어나면 예전 학급 가게에도 새 아이템을 한 번만 채워 줘요
+// (선생님이 지운 아이템은 다시 넣지 않아요)
+export function seedAvatarCatalog(db, genId) {
+  let changed = false;
+  for (const cls of db.classrooms) {
+    if ((cls.avatarCatalogVersion || 1) >= AVATAR_CATALOG_VERSION) continue;
+    const have = new Set(db.shopItems.filter((i) => i.classroomId === cls.id && i.category === 'avatar').map((i) => i.avatarItemId));
+    AVATAR_ITEMS.forEach((a) => {
+      if (!have.has(a.id)) db.shopItems.push({ id: genId('item'), classroomId: cls.id, ...avatarShopItem(a), isActive: true });
+    });
+    cls.avatarCatalogVersion = AVATAR_CATALOG_VERSION;
+    changed = true;
+  }
+  return changed;
+}
+
+// 선생님이 꾸미기 가게에 상품을 (다시) 진열할 때: 목록에 있는 아이템만, 그림 정보는 목록에서 가져와요
+export function buildAvatarShopItemFromBody(body) {
+  const a = findAvatarItem(body.avatarItemId);
+  if (!a) advFail(400, '꾸미기 아이템 목록에서 골라 주세요.');
+  const item = avatarShopItem(a);
+  if (body.price !== undefined && body.price !== '') item.price = Math.max(0, Math.round(Number(body.price) || 0));
+  return item;
+}
+
+// 학생이 아바타를 바꿀 때: 그 칸(slot)에 맞는, 자기가 가진 아이템만 낄 수 있어요
+export function applyAvatarPatch(student, body) {
+  const owned = new Set(student.ownedAvatarItems || []);
+  for (const slot of ['hat', 'face', 'pet']) {
+    if (body[slot] === undefined) continue;
+    const v = body[slot];
+    if (v === null || v === '') student.avatar[slot] = null;
+    else if (owned.has(v) && findAvatarItem(v)?.slot === slot) student.avatar[slot] = v;
+  }
+  if (body.bg !== undefined) {
+    if (body.bg === 'cream') student.avatar.bg = 'cream';
+    else if (owned.has(body.bg) && findAvatarItem(body.bg)?.slot === 'bg') student.avatar.bg = body.bg;
+  }
 }
 
 // 구매 신청 전에 확인: 이미 가진 칭호·꾸미기는 다시 못 사고, 같은 것을 두 번 신청하지 않아요
@@ -257,87 +293,6 @@ export function computeCredit(db, cls, student, today = localDate()) {
 export function creditInterestBonus(db, cls, student) {
   if (!advancedSettings(cls).enableCredit) return 0;
   return computeCredit(db, cls, student).interestBonus;
-}
-
-// ---------- EC-09 학생 간 송금 ----------
-
-function executeTransfer(db, ctx, transfer, actorId) {
-  const sender = db.students.find((s) => s.id === transfer.fromStudentId);
-  const receiver = db.students.find((s) => s.id === transfer.toStudentId);
-  if (!sender || !receiver) advFail(404, '송금할 학생을 찾을 수 없어요.');
-  if ((sender.balance || 0) < transfer.amount) advFail(400, `${sender.name} 학생의 위드가 부족해서 보낼 수 없어요.`);
-  const memo = transfer.memo ? ` (${transfer.memo})` : '';
-  ctx.addTx(transfer.classroomId, sender.id, 'transfer_out', -transfer.amount, `${receiver.name}에게 보냄${memo}`, actorId, transfer.id);
-  ctx.addTx(transfer.classroomId, receiver.id, 'transfer_in', transfer.amount, `${sender.name}에게서 받음${memo}`, actorId, transfer.id);
-  transfer.status = 'completed';
-  transfer.processedAt = new Date().toISOString();
-}
-
-export function requestTransfer(db, ctx, cls, sender, body) {
-  ensureAdvancedTables(db);
-  const adv = advancedSettings(cls);
-  if (!adv.enableTransfer) advFail(400, '우리 반은 아직 송금 기능을 사용하지 않아요.');
-  const amount = Math.round(Number(body.amount) || 0);
-  if (amount <= 0) advFail(400, '1 위드 이상 입력해 주세요.');
-  const receiver = db.students.find(
-    (s) => s.id === body.toStudentId && s.classroomId === cls.id && s.status === 'active'
-  );
-  if (!receiver) advFail(404, '받을 친구를 골라 주세요.');
-  if (receiver.id === sender.id) advFail(400, '나에게는 보낼 수 없어요.');
-  if ((sender.balance || 0) < amount) advFail(400, '통장에 있는 위드가 부족해요!');
-
-  const today = localDate();
-  const sentToday = db.transfers
-    .filter((t) => t.fromStudentId === sender.id && t.date === today && ['pending', 'completed'].includes(t.status))
-    .reduce((sum, t) => sum + t.amount, 0);
-  if (sentToday + amount > adv.transferDailyLimit) {
-    const left = Math.max(0, adv.transferDailyLimit - sentToday);
-    advFail(400, `하루에 ${adv.transferDailyLimit} 위드까지 보낼 수 있어요. 오늘은 ${left} 위드 남았어요.`);
-  }
-
-  const transfer = {
-    id: ctx.genId('trf'),
-    classroomId: cls.id,
-    fromStudentId: sender.id,
-    toStudentId: receiver.id,
-    amount,
-    memo: String(body.memo || '').trim().slice(0, 40),
-    date: today,
-    status: 'pending',
-    createdAt: new Date().toISOString(),
-    processedAt: null,
-  };
-  db.transfers.push(transfer);
-  if (!adv.transferNeedsApproval) executeTransfer(db, ctx, transfer, sender.id);
-  return transfer;
-}
-
-export function processTransfer(db, ctx, transfer, action, actorId) {
-  if (transfer.status !== 'pending') advFail(409, '이미 처리된 송금이에요.');
-  if (action === 'approve') executeTransfer(db, ctx, transfer, actorId);
-  else if (action === 'reject') {
-    transfer.status = 'rejected';
-    transfer.processedAt = new Date().toISOString();
-  } else advFail(400, '승인 또는 반려를 선택해 주세요.');
-  return transfer;
-}
-
-export function cancelTransfer(transfer) {
-  if (transfer.status !== 'pending') advFail(409, '이미 처리된 송금은 취소할 수 없어요.');
-  transfer.status = 'canceled';
-  transfer.processedAt = new Date().toISOString();
-  return transfer;
-}
-
-export function describeTransfers(db, list) {
-  const nameOf = (id) => {
-    const s = db.students.find((x) => x.id === id);
-    return s ? { number: s.number, name: s.name } : { number: 0, name: '(알 수 없음)' };
-  };
-  return list
-    .slice()
-    .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
-    .map((t) => ({ ...t, from: nameOf(t.fromStudentId), to: nameOf(t.toStudentId) }));
 }
 
 // ---------- SEL-07 월간 회고 카드 (학생 본인용) ----------
@@ -535,17 +490,11 @@ export function closeSeason(db, ctx, cls, opts, actorId) {
   };
   db.seasons.push(season);
 
-  // 남은 요청 정리: 대기 중인 구매·송금은 반려, 정산 안 된 역할 체크는 이번 시즌으로 마감
+  // 남은 요청 정리: 대기 중인 구매는 반려, 정산 안 된 역할 체크는 이번 시즌으로 마감
   db.purchases.forEach((p) => {
     if (p.classroomId === cls.id && p.status === 'pending') {
       p.status = 'rejected';
       p.processedAt = now;
-    }
-  });
-  db.transfers.forEach((t) => {
-    if (t.classroomId === cls.id && t.status === 'pending') {
-      t.status = 'rejected';
-      t.processedAt = now;
     }
   });
   db.roleChecks.forEach((c) => {

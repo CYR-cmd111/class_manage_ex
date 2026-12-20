@@ -4,6 +4,7 @@
 import { api, esc, formatNum, formatDateTime } from './api.js';
 import { showToast } from './components.js';
 import { TITLE_PROPOSAL_ICONS } from './localPresets.js';
+import { renderPaymaster, bindPaymaster } from './studentTasks.js';
 
 const wState = { doneTasks: null, reportKey: null, note: '', proposalIcon: TITLE_PROPOSAL_ICONS[0] };
 
@@ -20,6 +21,7 @@ function syncDraft(home) {
 export function workTabBadge(home) {
   const w = home.work;
   if (!w) return '';
+  if (w.paymaster?.queue.length) return `<span class="tab-dot">${w.paymaster.queue.length}</span>`;
   if (w.merchant) {
     const n = w.merchant.pending.filter((p) => !p.isMine).length + w.merchant.toDeliver.filter((p) => !p.isMine).length;
     if (n) return `<span class="tab-dot">${n}</span>`;
@@ -196,7 +198,7 @@ export function renderWork(home, terms) {
     </div>
     <div class="grid grid-2" style="align-items:start;">
       ${renderChecklist(home)}
-      ${w.merchant ? renderMerchant(w.merchant) : w.bank ? renderBank(w.bank) : w.fund ? renderFund(w.fund) : `<div class="card card-soft"><h3 style="margin:0 0 6px;">💡 이렇게 해 봐요</h3><p class="small text-muted" style="margin:0;">할 일을 하나씩 끝낼 때마다 체크하고, 다 끝나면 선생님께 보고해요. 꾸준히 하면 급여도 100% 받고 '성실한 직업인' 뱃지도 받을 수 있어요!</p></div>`}
+      ${w.paymaster ? renderPaymaster(w.paymaster) : w.merchant ? renderMerchant(w.merchant) : w.bank ? renderBank(w.bank) : w.fund ? renderFund(w.fund) : `<div class="card card-soft"><h3 style="margin:0 0 6px;">💡 이렇게 해 봐요</h3><p class="small text-muted" style="margin:0;">할 일을 하나씩 끝낼 때마다 체크하고, 다 끝나면 선생님께 보고해요. 꾸준히 하면 급여도 100% 받고 '성실한 직업인' 뱃지도 받을 수 있어요!</p></div>`}
     </div>
   `;
 }
@@ -251,6 +253,7 @@ export function renderTitleProposalBox(home) {
 /* ---------- 이벤트 연결 ---------- */
 
 export function bindStudentWork(container, home, reload, repaint) {
+  bindPaymaster(container, reload, repaint);
   container.querySelectorAll('[data-work-task]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const t = btn.getAttribute('data-work-task');

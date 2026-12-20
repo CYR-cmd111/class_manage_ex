@@ -5,6 +5,7 @@
 
 import { advFail, localDate, grantApprovedPurchase } from './advancedFeatures.js';
 import { WORK_KINDS, TITLES, resolveRoleWork, shopTitleId } from './localPresets.js';
+import { paymasterView } from './assignments.js';
 
 // 상인이 처리할 수 있는 가게 (칭호샵·꾸미기 가게는 선생님만)
 export const MERCHANT_CATEGORIES = ['snack', 'coupon', 'privilege'];
@@ -238,6 +239,7 @@ export function buildWorkView(db, cls, student, today = localDate()) {
   if (role.kind === 'merchant') view.merchant = merchantView(db, cls, student, today);
   if (role.kind === 'banker') view.bank = bankView(db, cls, today);
   if (role.kind === 'treasurer') view.fund = fundView(db, cls);
+  if (role.kind === 'paymaster') view.paymaster = paymasterView(db, cls, student, today);
   return view;
 }
 

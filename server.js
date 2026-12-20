@@ -28,19 +28,25 @@ const {
 const adv = require('./public/js/advancedFeatures.js');
 const cf = require('./public/js/classFeatures.js');
 const rw = require('./public/js/roleWork.js');
+const asg = require('./public/js/assignments.js');
+const audit = require('./public/js/auditLog.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const store = new Store();
 adv.ensureAdvancedTables(store.db);
+asg.ensureAssignmentTables(store.db);
+audit.ensureAuditTable(store.db);
 if (adv.seedShopSections(store.db, genId)) store.save(); // 예전 학급에 칭호샵·매점 기본 상품 채우기
+if (adv.seedAvatarCatalog(store.db, genId)) store.save(); // 예전 학급 꾸미기 가게에 새 아이템 채우기
 // 예시 학급: 저학년(with-1-1)·고학년(with-5-1)을 한 번만 추가 (첫 화면 '예시 화면 둘러보기'용)
 if (require('./public/js/demoClasses.js').ensureDemoBandClasses(store.db, { genId, secret: (pin) => ({ passwordHash: hashSecret(pin) }) })) store.save();
 // Phase 3 공통 규칙(advancedFeatures.js)이 위드 거래를 기록할 때 쓰는 도구
 const advCtx = {
   genId,
   addTx: (...args) => store.addTransaction(...args),
+  addXp: (...args) => store.addXp(...args),
 };
 
 // SSE clients grouped by classroomId
@@ -82,6 +88,16 @@ function recordLoginFail(key) {
 }
 function clearLoginFail(key) {
   loginAttempts.delete(key);
+}
+
+// 선생님이 비밀번호를 초기화하면: 새 번호 저장 + 틀린 횟수 잠금 풀기 + 그 학생이 로그인해 둔 기기는 로그아웃
+function randomPin() {
+  return String(require('crypto').randomInt(0, 10000)).padStart(4, '0');
+}
+function resetStudentPin(classroom, student, pin) {
+  student.passwordHash = hashSecret(pin);
+  clearLoginFail(`stu:${classroom.classCode.toLowerCase()}:${student.id}`);
+  store.db.sessions = store.db.sessions.filter((x) => !(x.role === 'student' && x.studentId === student.id));
 }
 
 const MIME_TYPES = {
@@ -146,9 +162,9 @@ function readBody(req) {
       }
     });
     req.on('end', () => {
-      if (!raw) return resolve({});
+      if (!raw) return resolve((req._jsonBody = {}));
       try {
-        resolve(JSON.parse(raw));
+        resolve((req._jsonBody = JSON.parse(raw)));
       } catch {
         reject(new Error('올바르지 않은 JSON 형식입니다.'));
       }
@@ -706,7 +722,8 @@ async function handleApi(req, res, urlObj) {
         store.db,
         store.db.titleProposals.filter((p) => p.classroomId === classroom.id && p.status !== 'cancelled')
       ).slice(0, 40),
-      roleWork: rw.roleWorkSettings(classroom),
+      roleWork: { ...rw.roleWorkSettings(classroom), ...asg.paymasterSettings(classroom) },
+      assignments: asg.teacherAssignmentsView(store.db, classroom),
       shopItems,
       purchases,
       transactions,
@@ -737,10 +754,6 @@ async function handleApi(req, res, urlObj) {
               .map((s) => [s.id, adv.computeCredit(store.db, classroom, s)])
           )
         : {},
-      transfers: adv.describeTransfers(
-        store.db,
-        store.db.transfers.filter((t) => t.classroomId === classroom.id)
-      ).slice(0, 80),
       seasons: adv.seasonSummaries(store.db, classroom.id),
       hallOfFame: cf.buildHallOfFame(store.db, classroom, (s) => store.sanitizeStudent(s)),
       lanIp: getLocalLanIp(),
@@ -772,6 +785,7 @@ async function handleApi(req, res, urlObj) {
     if (body.todayNotice !== undefined) classroom.todayNotice = String(body.todayNotice).trim();
     adv.applyAdvancedSettings(classroom, body);
     rw.applyRoleWorkSettings(classroom, body);
+    asg.applyPaymasterSettings(classroom, body);
     store.save();
     broadcast(classroom.id, 'settings_updated');
     return sendJson(res, 200, { classroom });
@@ -850,15 +864,43 @@ async function handleApi(req, res, urlObj) {
     const auth = requireTeacher(req, res);
     if (!auth) return;
     const student = store.db.students.find((s) => s.id === match[1]);
-    if (!student || !getOwnedClassroom(auth.teacher, student.classroomId)) {
-      return sendJson(res, 404, { error: '학생을 찾을 수 없습니다.' });
-    }
+    const classroom = student && getOwnedClassroom(auth.teacher, student.classroomId);
+    if (!classroom) return sendJson(res, 404, { error: '학생을 찾을 수 없습니다.' });
     const body = await readBody(req);
-    const pin = body.pin ? String(body.pin) : '1234';
+    const pin = body.random ? randomPin() : body.pin ? String(body.pin) : '1234';
     if (!isValidPin(pin)) return sendJson(res, 400, { error: '4자리 숫자를 입력해 주세요.' });
-    student.passwordHash = hashSecret(pin);
+    resetStudentPin(classroom, student, pin);
     store.save();
-    return sendJson(res, 200, { ok: true, message: `${student.name} 학생의 비밀번호가 ${pin}(으)로 초기화되었어요.` });
+    return sendJson(res, 200, {
+      ok: true,
+      pin,
+      message: `${student.name} 학생의 비밀번호가 ${pin}(으)로 초기화되었어요.`,
+    });
+  }
+
+  // 반 전체(또는 고른 학생들) 비밀번호 한 번에 초기화: 모두 같은 번호 / 학생마다 무작위 번호
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/reset-pins$/);
+  if (method === 'POST' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const body = await readBody(req);
+    const random = body.mode === 'random';
+    const samePin = body.pin ? String(body.pin) : '1234';
+    if (!random && !isValidPin(samePin)) return sendJson(res, 400, { error: '4자리 숫자를 입력해 주세요.' });
+    const pickIds = Array.isArray(body.studentIds) && body.studentIds.length ? new Set(body.studentIds) : null;
+    const targets = store.db.students
+      .filter((s) => s.classroomId === classroom.id && s.status === 'active' && (!pickIds || pickIds.has(s.id)))
+      .sort((a, b) => a.number - b.number);
+    if (!targets.length) return sendJson(res, 400, { error: '초기화할 학생이 없어요.' });
+    const results = targets.map((s) => {
+      const pin = random ? randomPin() : samePin;
+      resetStudentPin(classroom, s, pin);
+      return { studentId: s.id, number: s.number, name: s.name, pin };
+    });
+    store.save();
+    return sendJson(res, 200, { ok: true, count: results.length, results });
   }
 
   // --- Teacher Roles & Role Checks ---
@@ -1088,21 +1130,30 @@ async function handleApi(req, res, urlObj) {
     const classroom = getOwnedClassroom(auth.teacher, match[1]);
     if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
     const body = await readBody(req);
-    const name = String(body.name || '').trim();
-    if (!name) return sendJson(res, 400, { error: '상품 이름을 입력해 주세요.' });
-    const item = {
-      id: genId('item'),
-      classroomId: classroom.id,
-      name,
-      category: adv.normalizeShopCategory(body.category),
-      price: Math.max(0, Number(body.price) || 50),
-      stock: Math.max(0, Number(body.stock) || 10),
-      icon: String(body.icon || '🎁'),
-      description: String(body.description || '').trim(),
-      avatarSlot: body.avatarSlot || null,
-      avatarItemId: body.avatarItemId || null,
-      isActive: true,
-    };
+    let item;
+    if (body.category === 'avatar') {
+      const already = store.db.shopItems.find(
+        (i) => i.classroomId === classroom.id && i.isActive !== false && i.category === 'avatar' && i.avatarItemId === body.avatarItemId
+      );
+      if (already) return sendJson(res, 409, { error: '이미 가게에 있는 꾸미기 아이템이에요.' });
+      item = { id: genId('item'), classroomId: classroom.id, ...adv.buildAvatarShopItemFromBody(body), isActive: true };
+    } else {
+      const name = String(body.name || '').trim();
+      if (!name) return sendJson(res, 400, { error: '상품 이름을 입력해 주세요.' });
+      item = {
+        id: genId('item'),
+        classroomId: classroom.id,
+        name,
+        category: adv.normalizeShopCategory(body.category),
+        price: Math.max(0, Number(body.price) || 50),
+        stock: Math.max(0, Number(body.stock) || 10),
+        icon: String(body.icon || '🎁'),
+        description: String(body.description || '').trim(),
+        avatarSlot: null,
+        avatarItemId: null,
+        isActive: true,
+      };
+    }
     store.db.shopItems.push(item);
     store.save();
     broadcast(classroom.id, 'shop_updated');
@@ -1206,7 +1257,59 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, { ok: true, count, totalInterest, rate });
   }
 
-  // --- Phase 3: 송금 승인 · 학부모 리포트 · 시즌 마무리 ---
+  // --- v1.5: 과제 (규칙은 assignments.js) · 감사 로그 (auditLog.js) ---
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/assignments$/);
+  if (method === 'POST' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const assignment = asg.createAssignment(store.db, genId, classroom, await readBody(req));
+    store.save();
+    broadcast(classroom.id, 'tasks_updated');
+    return sendJson(res, 201, { assignment });
+  }
+
+  match = pathname.match(/^\/api\/teacher\/assignments\/([^/]+)$/);
+  if ((method === 'PATCH' || method === 'DELETE') && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const a = store.db.assignments.find((x) => x.id === match[1] && x.status !== 'deleted');
+    if (!a || !getOwnedClassroom(auth.teacher, a.classroomId)) return sendJson(res, 404, { error: '과제를 찾을 수 없습니다.' });
+    if (method === 'PATCH') asg.patchAssignment(a, await readBody(req));
+    else asg.deleteAssignment(store.db, a);
+    store.save();
+    broadcast(a.classroomId, 'tasks_updated');
+    return sendJson(res, 200, { assignment: a });
+  }
+
+  match = pathname.match(/^\/api\/teacher\/assignments\/([^/]+)\/review$/);
+  if (method === 'POST' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const a = store.db.assignments.find((x) => x.id === match[1] && x.status !== 'deleted');
+    const classroom = a && getOwnedClassroom(auth.teacher, a.classroomId);
+    if (!classroom) return sendJson(res, 404, { error: '과제를 찾을 수 없습니다.' });
+    const body = await readBody(req);
+    const reviewer = { type: 'teacher', id: auth.teacher.id, name: auth.teacher.name || '선생님' };
+    const results = asg.reviewMany(store.db, advCtx, classroom, reviewer, a, body);
+    store.save();
+    broadcast(classroom.id, 'tasks_updated');
+    broadcast(classroom.id, 'economy_updated');
+    return sendJson(res, 200, results);
+  }
+
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/audit$/);
+  if (method === 'GET' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const q = urlObj.searchParams;
+    return sendJson(res, 200, audit.buildAuditView(store.db, classroom, { who: q.get('who'), kind: q.get('kind'), studentId: q.get('studentId'), limit: q.get('limit') }));
+  }
+
+  // --- Phase 3: 학부모 리포트 · 시즌 마무리 ---
   // --- v1.3: 엑셀 명단 올리기 · 명예의 전당 (규칙은 classFeatures.js) ---
   match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/roster-template$/);
   if (method === 'GET' && match) {
@@ -1243,21 +1346,6 @@ async function handleApi(req, res, urlObj) {
     store.save();
     broadcast(classroom.id, 'settings_updated');
     return sendJson(res, 200, { hallOfFame: cf.buildHallOfFame(store.db, classroom, (s) => store.sanitizeStudent(s)) });
-  }
-
-  match = pathname.match(/^\/api\/teacher\/transfers\/([^/]+)\/process$/);
-  if (method === 'POST' && match) {
-    const auth = requireTeacher(req, res);
-    if (!auth) return;
-    const transfer = store.db.transfers.find((t) => t.id === match[1]);
-    if (!transfer || !getOwnedClassroom(auth.teacher, transfer.classroomId)) {
-      return sendJson(res, 404, { error: '송금 요청을 찾을 수 없습니다.' });
-    }
-    const body = await readBody(req);
-    adv.processTransfer(store.db, advCtx, transfer, body.action, auth.teacher.id);
-    store.save();
-    broadcast(transfer.classroomId, 'economy_updated');
-    return sendJson(res, 200, { transfer });
   }
 
   match = pathname.match(/^\/api\/teacher\/students\/([^/]+)\/report$/);
@@ -1355,7 +1443,6 @@ async function handleApi(req, res, urlObj) {
         purchases: store.db.purchases.filter((p) => p.classroomId === classroom.id),
         diaries: store.db.diaries.filter((d) => d.classroomId === classroom.id),
         savingsLogs: store.db.savingsLogs.filter((l) => l.classroomId === classroom.id),
-        transfers: store.db.transfers.filter((t) => t.classroomId === classroom.id),
         seasons: store.db.seasons.filter((x) => x.classroomId === classroom.id),
       };
       res.writeHead(200, {
@@ -1439,6 +1526,7 @@ async function handleApi(req, res, urlObj) {
       role,
       todayCheck,
       work: rw.buildWorkView(store.db, classroom, student, today),
+      assignments: asg.studentAssignmentsView(store.db, classroom, student),
       titleProposals: store.db.titleProposals
         .filter((p) => p.studentId === student.id && p.status !== 'cancelled')
         .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
@@ -1451,43 +1539,12 @@ async function handleApi(req, res, urlObj) {
       purchases,
       savingsLogs,
       board: store.computeBoardSummary(classroom),
-      classmates: store.db.students
-        .filter((s) => s.classroomId === classroom.id && s.status === 'active' && s.id !== student.id)
-        .sort((a, b) => a.number - b.number)
-        .map((s) => ({ id: s.id, number: s.number, name: s.name })),
-      transfers: adv.describeTransfers(
-        store.db,
-        store.db.transfers.filter((t) => t.fromStudentId === student.id || t.toStudentId === student.id)
-      ).slice(0, 30),
       credit: adv.advancedSettings(classroom).enableCredit ? adv.computeCredit(store.db, classroom, student) : null,
       seasonRecords: adv.studentSeasonRecords(store.db, student.id),
       status: cf.studentStatus(store.db, classroom, student),
       peers: cf.classPeers(store.db, classroom, (s) => store.sanitizeStudent(s)),
       hallOfFame: (({ settings, ...pub }) => pub)(cf.buildHallOfFame(store.db, classroom, (s) => store.sanitizeStudent(s))),
     });
-  }
-
-  // --- Phase 3: 학생 송금 · 월간 회고 카드 ---
-  if (method === 'POST' && pathname === '/api/student/transfers') {
-    const auth = requireStudent(req, res);
-    if (!auth) return;
-    const body = await readBody(req);
-    const transfer = adv.requestTransfer(store.db, advCtx, auth.classroom, auth.student, body);
-    store.save();
-    broadcast(auth.classroom.id, 'economy_updated');
-    return sendJson(res, 201, { transfer, student: store.sanitizeStudent(auth.student, true) });
-  }
-
-  match = pathname.match(/^\/api\/student\/transfers\/([^/]+)\/cancel$/);
-  if (method === 'POST' && match) {
-    const auth = requireStudent(req, res);
-    if (!auth) return;
-    const transfer = store.db.transfers.find((t) => t.id === match[1] && t.fromStudentId === auth.student.id);
-    if (!transfer) return sendJson(res, 404, { error: '송금 요청을 찾을 수 없어요.' });
-    adv.cancelTransfer(transfer);
-    store.save();
-    broadcast(auth.classroom.id, 'economy_updated');
-    return sendJson(res, 200, { transfer });
   }
 
   // --- v1.4 내 업무: 업무 보고 · 상인 계산대 · 칭호 제안 (규칙은 roleWork.js) ---
@@ -1510,6 +1567,37 @@ async function handleApi(req, res, urlObj) {
     store.save();
     broadcast(auth.classroom.id, 'shop_updated');
     return sendJson(res, 200, { purchase });
+  }
+
+  // v1.5: 위드 지급 담당 · 과제 제출/확인
+  if (method === 'POST' && pathname === '/api/student/work/grant') {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const result = asg.paymasterGrant(store.db, advCtx, auth.classroom, auth.student, await readBody(req));
+    store.save();
+    broadcast(auth.classroom.id, 'economy_updated');
+    return sendJson(res, 200, { count: result.count, amount: result.amount, total: result.total });
+  }
+
+  if (method === 'POST' && pathname === '/api/student/work/assignments/review') {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const body = await readBody(req);
+    const r = asg.paymasterReview(store.db, advCtx, auth.classroom, auth.student, { submissionId: body.submissionId }, body.action, body);
+    store.save();
+    broadcast(auth.classroom.id, 'tasks_updated');
+    broadcast(auth.classroom.id, 'economy_updated');
+    return sendJson(res, 200, { submission: r.submission });
+  }
+
+  match = pathname.match(/^\/api\/student\/assignments\/([^/]+)\/submit$/);
+  if (method === 'POST' && match) {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const submission = asg.submitAssignment(store.db, genId, auth.classroom, auth.student, match[1], await readBody(req));
+    store.save();
+    broadcast(auth.classroom.id, 'tasks_updated');
+    return sendJson(res, 200, { submission });
   }
 
   if (method === 'POST' && pathname === '/api/student/title-proposals') {
@@ -1678,22 +1766,13 @@ async function handleApi(req, res, urlObj) {
     if (!auth) return;
     const { student } = auth;
     const body = await readBody(req);
-    const owned = new Set(student.ownedAvatarItems || []);
     if (body.species && AVATAR_SPECIES.includes(body.species)) {
       student.avatar.species = body.species;
     }
     if (body.bodyColor && /^#[0-9a-fA-F]{6}$/.test(body.bodyColor)) {
       student.avatar.bodyColor = body.bodyColor;
     }
-    if (body.hat !== undefined) {
-      if (body.hat === null || owned.has(body.hat)) student.avatar.hat = body.hat;
-    }
-    if (body.pet !== undefined) {
-      if (body.pet === null || owned.has(body.pet)) student.avatar.pet = body.pet;
-    }
-    if (body.bg !== undefined) {
-      if (body.bg === 'cream' || owned.has(body.bg)) student.avatar.bg = body.bg;
-    }
+    adv.applyAvatarPatch(student, body);
     if (body.selectedTitleId !== undefined) {
       const level = store.sanitizeStudent(student).level;
       if (adv.canSelectTitle(student, body.selectedTitleId, level, TITLES)) student.selectedTitleId = body.selectedTitleId;
@@ -1787,7 +1866,10 @@ const server = http.createServer(async (req, res) => {
   try {
     const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     if (urlObj.pathname.startsWith('/api/')) {
+      // 감사 로그: 기록할 요청이면 처리 전에 누가·무엇을 챙겨 두고, 성공하면 한 줄 남겨요
+      const prepared = req.method === 'GET' ? null : audit.prepareAudit(store.db, req.method, urlObj.pathname, store.getSession(getToken(req)));
       await handleApi(req, res, urlObj);
+      if (prepared && res.statusCode < 400 && audit.commitAudit(store.db, genId, prepared, req._jsonBody)) store.save();
       return;
     }
     serveStatic(req, res, urlObj.pathname);

@@ -4,13 +4,15 @@ import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents } 
 import { renderAvatarSvg, renderVillageTree, renderWithCoin, SPECIES_OPTIONS, COLOR_OPTIONS } from './avatars.js';
 import { showToast, openModal, closeModal, showLevelUpModal, setGradeBandTheme, txTypeLabel } from './components.js';
 import { renderWork, workTabBadge, renderTitleProposalBox, bindStudentWork } from './studentWork.js';
-import { SHOP_SECTIONS, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
+import { renderStudentTasks, bindStudentTasks, tasksTabBadge } from './studentTasks.js';
+import { SHOP_SECTIONS, AVATAR_SLOTS, AVATAR_ITEMS, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
 
 let sState = {
   presets: null,
   home: null,
   tab: 'home', // home | wallet | shop | calendar | growth
   shopFilter: 'title', // 칭호샵 | 쿠폰샵 | 매점 | 꾸미기 가게 (SHOP_SECTIONS의 id)
+  avatarSlotFilter: 'all', // 꾸미기 가게 안에서: all | hat | face | pet | bg
   selectedEmotions: [],
   intensity: 2,
   diaryContent: '',
@@ -43,7 +45,7 @@ export async function renderStudentPortal(container, { presets, onLogout }) {
     }
 
     connectEvents({ code: home.classroom.classCode }, (msg) => {
-      if (['economy_updated', 'shop_updated', 'roles_updated', 'settings_updated', 'diary_replied'].includes(msg.eventType)) {
+      if (['economy_updated', 'shop_updated', 'roles_updated', 'settings_updated', 'diary_replied', 'tasks_updated'].includes(msg.eventType)) {
         const tag = document.activeElement?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA') return;
         loadAndPaint(true);
@@ -59,12 +61,12 @@ export async function renderStudentPortal(container, { presets, onLogout }) {
 // 학년군별 탭 이름: 고학년은 게임 메뉴처럼
 function tabLabels(band, terms) {
   if (band === 'high') {
-    return { home: '🗺️ 오늘의 퀘스트', work: `⚒️ 나의 임무`, wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
+    return { home: '🗺️ 오늘의 퀘스트', work: `⚒️ 나의 임무`, tasks: '📜 과제 퀘스트', wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
   }
   if (band === 'mid') {
-    return { home: '🏠 오늘의 마을', work: '💼 내 업무', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+    return { home: '🏠 오늘의 마을', work: '💼 내 업무', tasks: '📚 과제', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
   }
-  return { home: '🏠 오늘의 마을', work: '🧹 내 역할', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+  return { home: '🏠 오늘의 마을', work: '🧹 내 역할', tasks: '📚 숙제', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
 }
 
 function paint(container, preset, onLogout, reload) {
@@ -79,6 +81,7 @@ function paint(container, preset, onLogout, reload) {
   let bodyHtml = '';
   if (sState.tab === 'home') bodyHtml = renderHome(preset, terms);
   else if (sState.tab === 'work') bodyHtml = renderWork(sState.home, terms);
+  else if (sState.tab === 'tasks') bodyHtml = renderStudentTasks(sState.home);
   else if (sState.tab === 'wallet') bodyHtml = renderWallet(preset, terms);
   else if (sState.tab === 'shop') bodyHtml = renderShop(preset, terms);
   else if (sState.tab === 'calendar') bodyHtml = renderCalendar(preset, terms);
@@ -146,6 +149,7 @@ function paint(container, preset, onLogout, reload) {
       <div class="tabs">
         <button class="tab-btn ${sState.tab === 'home' ? 'active' : ''}" data-s-tab="home">${esc(tabs.home)}</button>
         <button class="tab-btn ${sState.tab === 'work' ? 'active' : ''}" data-s-tab="work">${esc(tabs.work)} ${workTabBadge(sState.home)}</button>
+        <button class="tab-btn ${sState.tab === 'tasks' ? 'active' : ''}" data-s-tab="tasks">${esc(tabs.tasks)} ${tasksTabBadge(sState.home)}</button>
         <button class="tab-btn ${sState.tab === 'wallet' ? 'active' : ''}" data-s-tab="wallet">${esc(tabs.wallet)}</button>
         <button class="tab-btn ${sState.tab === 'shop' ? 'active' : ''}" data-s-tab="shop">${esc(tabs.shop)}</button>
         <button class="tab-btn ${sState.tab === 'calendar' ? 'active' : ''}" data-s-tab="calendar">
@@ -439,63 +443,13 @@ function renderWallet(preset, terms) {
           : ''
       }
     </div>
-    ${renderTransferAndCredit()}
+    ${renderCredit()}
   `;
 }
 
-function renderTransferAndCredit() {
-  const { classroom, student, classmates = [], transfers = [], credit } = sState.home;
-  const showTransfer = classroom.enableTransfer || transfers.length;
-  if (!showTransfer && !credit) return '';
-  const statusPill = {
-    pending: '<span class="pill pill-butter">선생님 확인 중</span>',
-    completed: '<span class="pill pill-mint">완료</span>',
-    rejected: '<span class="pill pill-rose">반려됨</span>',
-    canceled: '<span class="pill">취소함</span>',
-  };
-  const transferCard = showTransfer
-    ? `<div class="card card-economy">
-        <h3 style="margin:0 0 6px;">🤝 친구에게 위드 보내기</h3>
-        ${
-          classroom.enableTransfer
-            ? `<p class="small text-muted" style="margin:0 0 12px;">하루에 <b>${formatNum(classroom.transferDailyLimit)} 위드</b>까지 보낼 수 있어요.${classroom.transferNeedsApproval ? ' 선생님이 확인하면 친구 통장으로 옮겨져요.' : ''}</p>
-              <form id="transfer-form" class="stack">
-                <div class="field">
-                  <label for="trf-to">받는 친구</label>
-                  <select id="trf-to" class="select" required>
-                    <option value="">친구를 골라 주세요</option>
-                    ${classmates.map((c) => `<option value="${esc(c.id)}">${c.number}번 ${esc(c.name)}</option>`).join('')}
-                  </select>
-                </div>
-                <div class="grid grid-2">
-                  <div class="field"><label for="trf-amount">금액 (위드)</label><input id="trf-amount" type="number" min="1" class="input" placeholder="예: 20" required /></div>
-                  <div class="field"><label for="trf-memo">한마디 (선택)</label><input id="trf-memo" class="input" maxlength="40" placeholder="예: 연필 고마워!" /></div>
-                </div>
-                <button type="submit" class="btn btn-primary">보내기</button>
-              </form>`
-            : `<p class="small text-muted">지금은 송금 기능이 꺼져 있어요.</p>`
-        }
-        ${
-          transfers.length
-            ? `<div class="mt-3"><div class="small font-bold text-muted mb-2">최근 송금</div><div class="stack" style="gap:6px;">
-              ${transfers
-                .slice(0, 8)
-                .map((t) => {
-                  const sent = t.fromStudentId === student.id;
-                  return `<div class="list-row">
-                    <div class="small">
-                      <div class="font-bold">${sent ? `➡️ ${esc(t.to.name)}에게` : `⬅️ ${esc(t.from.name)}에게서`} ${formatNum(t.amount)} 위드 ${statusPill[t.status] || ''}</div>
-                      <div class="text-soft">${t.memo ? `“${esc(t.memo)}” · ` : ''}${formatDateTime(t.createdAt)}</div>
-                    </div>
-                    ${sent && t.status === 'pending' ? `<button class="btn btn-ghost btn-sm" data-cancel-trf="${esc(t.id)}">취소</button>` : ''}
-                  </div>`;
-                })
-                .join('')}
-            </div></div>`
-            : ''
-        }
-      </div>`
-    : '';
+function renderCredit() {
+  const { credit } = sState.home;
+  if (!credit) return '';
   const creditCard = credit
     ? `<div class="card card-mint">
         <h3 style="margin:0 0 6px;">🌟 나의 신용등급</h3>
@@ -520,7 +474,7 @@ function renderTransferAndCredit() {
         </div>
       </div>`
     : '';
-  return `<div class="grid ${transferCard && creditCard ? 'grid-2' : ''} mt-3">${transferCard}${creditCard}</div>`;
+  return `<div class="mt-3">${creditCard}</div>`;
 }
 
 function renderShop(preset, terms) {
@@ -528,7 +482,10 @@ function renderShop(preset, terms) {
   const owned = new Set(student.ownedAvatarItems || []);
   const ownedTitles = new Set((student.ownedTitles || []).map((t) => t.id));
   const section = SHOP_SECTIONS.find((x) => x.id === sState.shopFilter) || SHOP_SECTIONS[0];
-  const items = shopItems.filter((i) => section.categories.includes(i.category));
+  const slotFilter = section.id === 'avatar' ? sState.avatarSlotFilter : 'all';
+  const items = shopItems
+    .filter((i) => section.categories.includes(i.category))
+    .filter((i) => slotFilter === 'all' || i.avatarSlot === slotFilter);
   const pendingIds = new Set(purchases.filter((p) => p.status === 'pending').map((p) => p.itemId));
 
   return `
@@ -541,6 +498,16 @@ function renderShop(preset, terms) {
       <span class="pill pill-butter">${renderWithCoin(18)} 쓸 수 있는 위드: ${formatNum(student.balance)}</span>
     </div>
     <p class="small text-muted" style="margin:0 0 14px;">${section.icon} ${esc(section.desc)}</p>
+    ${
+      section.id === 'avatar'
+        ? `<div class="flex-wrap mb-3" style="gap:6px;">
+            ${[{ id: 'all', label: '전체', icon: '🛍️' }, ...AVATAR_SLOTS]
+              .map((sl) => `<button class="btn btn-sm ${slotFilter === sl.id ? 'btn-lavender' : 'btn-ghost'}" data-avatar-slot-filter="${sl.id}">${sl.icon} ${esc(sl.label)}</button>`)
+              .join('')}
+            <span class="small text-soft" style="align-self:center;">그림은 내 아바타가 써 본 모습이에요</span>
+          </div>`
+        : ''
+    }
 
     <div class="shop-grid mb-3">
       ${items.length ? '' : '<p class="text-muted small">아직 이 가게에 상품이 없어요.</p>'}
@@ -555,7 +522,12 @@ function renderShop(preset, terms) {
           return `
           <div class="shop-card">
             <div class="flex-between">
-              <div class="shop-icon">${esc(i.icon)}</div>
+              ${
+                i.category === 'avatar' && i.avatarSlot
+                  ? renderAvatarSvg({ ...student.avatar, [i.avatarSlot]: i.avatarItemId }, 64)
+                  : `<div class="shop-icon">${esc(i.icon)}</div>`
+              }
+              ${i.category === 'avatar' ? `<span class="pill pill-lavender">${esc(i.icon)}</span>` : ''}
               ${i.category === 'snack' ? `<span class="pill ${soldOut ? 'pill-rose' : 'pill-peach'}">${soldOut ? '다 떨어짐' : `남은 개수 ${i.stock}`}</span>` : ''}
               ${i.category === 'privilege' ? '<span class="pill pill-butter">특별권</span>' : ''}
             </div>
@@ -661,26 +633,32 @@ function renderCalendar(preset) {
   `;
 }
 
+// 꾸미기 칸 하나(머리·얼굴·펫·배경): 가진 아이템만 고를 수 있고, 못 가진 개수는 알려 줘요
+function renderAvatarSlotPicker(student, owned, slot) {
+  const all = AVATAR_ITEMS.filter((a) => a.slot === slot.id);
+  const mine = all.filter((a) => owned.has(a.id));
+  const current = student.avatar[slot.id] || (slot.id === 'bg' ? 'cream' : null);
+  const base = slot.id === 'bg' ? { id: 'cream', name: '크림', icon: '🥛' } : { id: '', name: '없음', icon: '—' };
+  const options = [base, ...mine];
+  const locked = all.length - mine.length;
+  return `
+    <div class="field mb-2">
+      <label>${slot.icon} ${esc(slot.label)} <span class="small text-soft">(${mine.length}/${all.length})</span></label>
+      <div class="flex-wrap" style="gap:6px;">
+        ${options
+          .map((o) => {
+            const on = (current || '') === o.id;
+            return `<button type="button" class="btn btn-sm ${on ? 'btn-lavender' : 'btn-ghost'}" data-av-slot="${slot.id}" data-av-item="${esc(o.id)}">${esc(o.icon)} ${esc(o.name.replace(/ (펫|배경)$/, ''))}</button>`;
+          })
+          .join('')}
+        ${locked ? `<span class="pill" title="꾸미기 가게에서 살 수 있어요">🔒 ${locked}개 더</span>` : ''}
+      </div>
+    </div>`;
+}
+
 function renderGrowth(preset) {
   const { student, classroom } = sState.home;
   const owned = new Set(student.ownedAvatarItems || []);
-  const hats = [
-    { id: null, label: '없음', icon: '—' },
-    { id: 'straw_hat', label: '밀짚모자', icon: '👒' },
-    { id: 'flower', label: '꽃핀', icon: '🌼' },
-    { id: 'crown', label: '왕관', icon: '👑' },
-  ];
-  const pets = [
-    { id: null, label: '없음', icon: '—' },
-    { id: 'bear', label: '아기 곰', icon: '🧸' },
-    { id: 'bunny', label: '토끼', icon: '🐰' },
-  ];
-  const bgs = [
-    { id: 'cream', label: '크림', icon: '🥛' },
-    { id: 'mint', label: '민트 숲', icon: '🌿' },
-    { id: 'sunset', label: '노을 언덕', icon: '🌅' },
-  ];
-
   return `
     <div class="grid grid-2">
       <div class="card">
@@ -700,39 +678,8 @@ function renderGrowth(preset) {
             ${COLOR_OPTIONS.map((c) => `<button type="button" style="width:32px;height:32px;border-radius:50%;background:${c};border:3px solid ${student.avatar.bodyColor === c ? 'var(--peach)' : 'var(--surface)'};box-shadow:0 2px 6px rgba(0,0,0,0.12);cursor:pointer;" data-av-color="${c}"></button>`).join('')}
           </div>
         </div>
-        <div class="field mb-2">
-          <label>모자 (상점에서 위드로 구매)</label>
-          <div class="flex-wrap" style="gap:6px;">
-            ${hats
-              .map((h) => {
-                const ok = h.id === null || owned.has(h.id);
-                return `<button type="button" class="btn btn-sm ${student.avatar.hat === h.id ? 'btn-lavender' : 'btn-ghost'}" data-av-hat="${h.id || ''}" ${ok ? '' : 'disabled'}>${h.icon} ${h.label}</button>`;
-              })
-              .join('')}
-          </div>
-        </div>
-        <div class="field mb-2">
-          <label>함께하는 펫</label>
-          <div class="flex-wrap" style="gap:6px;">
-            ${pets
-              .map((p) => {
-                const ok = p.id === null || owned.has(p.id);
-                return `<button type="button" class="btn btn-sm ${student.avatar.pet === p.id ? 'btn-lavender' : 'btn-ghost'}" data-av-pet="${p.id || ''}" ${ok ? '' : 'disabled'}>${p.icon} ${p.label}</button>`;
-              })
-              .join('')}
-          </div>
-        </div>
-        <div class="field">
-          <label>배경</label>
-          <div class="flex-wrap" style="gap:6px;">
-            ${bgs
-              .map((b) => {
-                const ok = b.id === 'cream' || owned.has(b.id);
-                return `<button type="button" class="btn btn-sm ${student.avatar.bg === b.id ? 'btn-lavender' : 'btn-ghost'}" data-av-bg="${b.id}" ${ok ? '' : 'disabled'}>${b.icon} ${b.label}</button>`;
-              })
-              .join('')}
-          </div>
-        </div>
+        ${AVATAR_SLOTS.map((slot) => renderAvatarSlotPicker(student, owned, slot)).join('')}
+        <p class="small text-soft" style="margin:6px 0 0;">🛍️ 더 많은 모자·안경·펫·배경은 <b>가게 → 👒 꾸미기 가게</b>에서 위드로 살 수 있어요.</p>
       </div>
 
       <div class="stack">
@@ -822,6 +769,7 @@ function renderGrowth(preset) {
 
 function bindStudentListeners(container, preset, terms, reload, repaint) {
   bindStudentWork(container, sState.home, reload, repaint); // v1.4 내 업무 · 칭호 제안
+  bindStudentTasks(container, reload); // v1.5 과제
   // Quick tab buttons
   container.querySelectorAll('[data-quick-tab]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -925,35 +873,7 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
     }
   });
 
-  // Phase 3: 송금 · 회고 카드
-  container.querySelector('#transfer-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      const res = await api('/api/student/transfers', {
-        method: 'POST',
-        body: {
-          toStudentId: container.querySelector('#trf-to').value,
-          amount: Number(container.querySelector('#trf-amount').value),
-          memo: container.querySelector('#trf-memo').value.trim(),
-        },
-      });
-      showToast(res.transfer.status === 'completed' ? '친구에게 위드를 보냈어요! 🤝' : '송금 신청을 보냈어요! 선생님이 확인하면 옮겨져요.', 'mint', 3200);
-      reload();
-    } catch (err) {
-      showToast(err.message, 'peach');
-    }
-  });
-  container.querySelectorAll('[data-cancel-trf]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      try {
-        await api(`/api/student/transfers/${btn.getAttribute('data-cancel-trf')}/cancel`, { method: 'POST' });
-        showToast('송금 신청을 취소했어요.', 'mint');
-        reload();
-      } catch (err) {
-        showToast(err.message, 'peach');
-      }
-    });
-  });
+  // Phase 3: 회고 카드
   container.querySelector('#open-review-btn')?.addEventListener('click', async () => {
     const month = `${sState.calYear}-${String(sState.calMonth + 1).padStart(2, '0')}`;
     try {
@@ -967,6 +887,12 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
   container.querySelectorAll('[data-shop-filter]').forEach((btn) => {
     btn.addEventListener('click', () => {
       sState.shopFilter = btn.getAttribute('data-shop-filter');
+      repaint();
+    });
+  });
+  container.querySelectorAll('[data-avatar-slot-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      sState.avatarSlotFilter = btn.getAttribute('data-avatar-slot-filter');
       repaint();
     });
   });
@@ -1049,14 +975,12 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
   container.querySelectorAll('[data-av-color]').forEach((b) =>
     b.addEventListener('click', () => saveAvatar({ bodyColor: b.getAttribute('data-av-color') }))
   );
-  container.querySelectorAll('[data-av-hat]').forEach((b) =>
-    b.addEventListener('click', () => saveAvatar({ hat: b.getAttribute('data-av-hat') || null }))
-  );
-  container.querySelectorAll('[data-av-pet]').forEach((b) =>
-    b.addEventListener('click', () => saveAvatar({ pet: b.getAttribute('data-av-pet') || null }))
-  );
-  container.querySelectorAll('[data-av-bg]').forEach((b) =>
-    b.addEventListener('click', () => saveAvatar({ bg: b.getAttribute('data-av-bg') }))
+  container.querySelectorAll('[data-av-slot]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const slot = b.getAttribute('data-av-slot');
+      const id = b.getAttribute('data-av-item');
+      saveAvatar({ [slot]: slot === 'bg' ? id || 'cream' : id || null });
+    })
   );
   container.querySelectorAll('[data-av-title]').forEach((b) =>
     b.addEventListener('click', () => saveAvatar({ selectedTitleId: b.getAttribute('data-av-title') }))

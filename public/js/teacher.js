@@ -3,9 +3,10 @@
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents, triggerExportDownload } from './api.js';
 import { renderAvatarSvg, renderVillageTree, renderWithCoin } from './avatars.js';
 import { showToast, openModal, closeModal, copyText, setGradeBandTheme, txTypeLabel } from './components.js';
-import { SHOP_SECTIONS, SHOP_CATEGORY_LABELS, shopSectionOf, resolveEmotion } from './localPresets.js';
+import { SHOP_SECTIONS, SHOP_CATEGORY_LABELS, shopSectionOf, resolveEmotion, AVATAR_ITEMS, AVATAR_SLOTS } from './localPresets.js';
 import { parseStudentSheet, parseRoleSheet, guessSheetKind, AUTO_BOARDS } from './classFeatures.js';
 import { readSpreadsheet, buildXlsx, downloadBlob } from './xlsx.js';
+import { renderTasksTab, bindTasksTab, pendingTaskCount, renderAuditPanelShell, bindAuditPanel, renderPaymasterSettings, readPaymasterSettings } from './teacherTasks.js';
 import {
   renderRoleListCard,
   renderReportBadge,
@@ -23,8 +24,8 @@ let tState = {
   classrooms: [],
   activeClassroomId: null,
   dashboard: null,
-  tab: 'home', // home | students | economy | diaries | fame | settings
-  econSub: 'roles', // roles | settle | reward | shop | transfer
+  tab: 'home', // home | students | economy | tasks | diaries | fame | settings
+  econSub: 'roles', // roles | settle | reward | shop | audit
   shopSection: 'title', // title | coupon | snack | avatar
   diaryFilterDate: '',
   diaryFilterStudent: '',
@@ -80,7 +81,7 @@ export async function renderTeacherPortal(container, { teacher, presets, onLogou
       });
 
     connectEvents({ classroomId: dash.classroom.id }, (msg) => {
-      if (['shop_updated', 'diary_updated', 'economy_updated', 'roles_updated', 'students_updated'].includes(msg.eventType)) {
+      if (['shop_updated', 'diary_updated', 'economy_updated', 'roles_updated', 'students_updated', 'tasks_updated'].includes(msg.eventType)) {
         // Silent refresh when not typing inside an input/textarea
         const tag = document.activeElement?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -261,8 +262,7 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
   const dash = tState.dashboard;
   const cls = dash.classroom;
   const preset = tState.presets.gradePresets[cls.gradeBand] || tState.presets.gradePresets.mid;
-  const pendingTransferCount = (dash.transfers || []).filter((t) => t.status === 'pending').length;
-  const pendingCount = dash.summary.pendingPurchases + pendingTransferCount + (dash.summary.pendingTitleProposals || 0);
+  const pendingCount = dash.summary.pendingPurchases + (dash.summary.pendingTitleProposals || 0);
   const alertCount = dash.attentionAlerts.length;
   const joinUrl = getStudentJoinUrl(cls.classCode);
 
@@ -270,6 +270,7 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
   if (tState.tab === 'home') bodyHtml = renderHomeTab(dash, preset, joinUrl);
   else if (tState.tab === 'students') bodyHtml = renderStudentsTab(dash, preset);
   else if (tState.tab === 'economy') bodyHtml = renderEconomyTab(dash, preset);
+  else if (tState.tab === 'tasks') bodyHtml = renderTasksTab(dash);
   else if (tState.tab === 'diaries') bodyHtml = renderDiariesTab(dash, preset);
   else if (tState.tab === 'fame') bodyHtml = renderFameTab(dash);
   else if (tState.tab === 'settings') bodyHtml = renderSettingsTab(dash, preset);
@@ -303,6 +304,9 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
         </button>
         <button class="tab-btn ${tState.tab === 'economy' ? 'active' : ''}" data-tab="economy">
           💰 경제·1인1역 ${pendingCount ? `<span class="tab-dot">${pendingCount}</span>` : ''}
+        </button>
+        <button class="tab-btn ${tState.tab === 'tasks' ? 'active' : ''}" data-tab="tasks">
+          📚 과제 ${pendingTaskCount(dash) ? `<span class="tab-dot">${pendingTaskCount(dash)}</span>` : ''}
         </button>
         <button class="tab-btn ${tState.tab === 'diaries' ? 'active' : ''}" data-tab="diaries">
           💜 감정일기 (${dash.summary.todayDiaryCount}/${dash.summary.activeCount})
@@ -456,6 +460,7 @@ function renderStudentsTab(dash, preset) {
       </div>
       <div class="flex-wrap">
         <button class="btn btn-sky btn-sm" id="print-all-reports-btn" title="감정일기 내용은 빼고 성장·경제 습관만 담아요">📄 학부모 리포트 (전체)</button>
+        <button class="btn btn-ghost btn-sm" id="reset-all-pins-btn" title="반 전체 비밀번호를 한 번에 바꾸고 안내표를 인쇄해요">🔑 비밀번호 한꺼번에 초기화</button>
         <button class="btn btn-ghost btn-sm" id="add-bulk-stu-btn">📋 명단 일괄 추가</button>
         <button class="btn btn-primary btn-sm" id="add-one-stu-btn">+ 학생 1명 추가</button>
       </div>
@@ -504,7 +509,7 @@ function renderStudentsTab(dash, preset) {
                 <td>
                   <div class="flex-wrap" style="gap:6px;">
                     <button class="btn btn-ghost btn-sm" data-report-stu="${esc(s.id)}" data-stu-name="${esc(s.name)}">📄 리포트</button>
-                    <button class="btn btn-ghost btn-sm" data-reset-pin="${esc(s.id)}" data-stu-name="${esc(s.name)}">🔑 비번</button>
+                    <button class="btn btn-ghost btn-sm" data-reset-pin="${esc(s.id)}" data-stu-name="${esc(s.name)}" data-stu-num="${s.number}" title="비밀번호를 잊었을 때 새 번호로 바꿔요">🔑 비번 초기화</button>
                     <button class="btn btn-ghost btn-sm" data-toggle-status="${esc(s.id)}" data-cur-status="${s.status}">
                       ${s.status === 'active' ? '전출/숨김' : '복구'}
                     </button>
@@ -528,18 +533,15 @@ function renderEconomyTab(dash, preset) {
     { id: 'settle', label: '💸 급여 정산' },
     { id: 'reward', label: '🎁 수시 위드·XP / 통장로그' },
     { id: 'shop', label: `🛍️ 가게 & 은행 ${shopWaiting ? `(${shopWaiting})` : ''}` },
+    { id: 'audit', label: '📜 감사 로그' },
   ];
-  const pendingTransfers = (dash.transfers || []).filter((t) => t.status === 'pending').length;
-  if (dash.advanced?.enableTransfer || (dash.transfers || []).length) {
-    subs.push({ id: 'transfer', label: `🤝 친구 송금 ${pendingTransfers ? `(${pendingTransfers})` : ''}` });
-  }
-  if (tState.econSub === 'transfer' && !subs.some((x) => x.id === 'transfer')) tState.econSub = 'roles';
+  if (!subs.some((x) => x.id === tState.econSub)) tState.econSub = 'roles';
   let subHtml = '';
   if (tState.econSub === 'roles') subHtml = renderEconRoles(dash, preset);
   else if (tState.econSub === 'settle') subHtml = renderEconSettle(dash);
   else if (tState.econSub === 'reward') subHtml = renderEconReward(dash, preset);
   else if (tState.econSub === 'shop') subHtml = renderEconShop(dash, preset);
-  else if (tState.econSub === 'transfer') subHtml = renderEconTransfer(dash);
+  else if (tState.econSub === 'audit') subHtml = renderAuditPanelShell();
 
   return `
     <div class="flex-wrap mb-3">
@@ -852,73 +854,182 @@ function renderEconShop(dash, preset) {
   `;
 }
 
+// 꾸미기 가게: 그림이 준비된 아이템 목록에서 골라 진열해요 (지웠던 아이템 다시 넣기 · 가격 바꾸기)
+function openAvatarCatalogModal(dash, reload) {
+  const cls = dash.classroom;
+  const onShelf = new Set(dash.shopItems.filter((i) => i.category === 'avatar').map((i) => i.avatarItemId));
+  const missing = AVATAR_ITEMS.filter((a) => !onShelf.has(a.id));
+  const sample = dash.students.find((x) => x.status === 'active')?.avatar || { species: 'fox', bg: 'cream' };
+  const m = openModal(`
+    <h3 style="margin:0 0 6px;">+ 👒 꾸미기 가게에 진열하기</h3>
+    <p class="small text-muted" style="margin:0 0 12px;">그림이 준비된 꾸미기 아이템 ${AVATAR_ITEMS.length}개 중 가게에 없는 것만 보여요. 가격을 바꾸려면 상품을 지운 뒤 여기서 새 가격으로 다시 진열하세요.</p>
+    ${
+      missing.length
+        ? `<div class="stack" style="max-height:420px;overflow-y:auto;gap:8px;">
+          ${AVATAR_SLOTS.map((slot) => {
+            const list = missing.filter((a) => a.slot === slot.id);
+            if (!list.length) return '';
+            return `<div class="small font-bold text-muted">${slot.icon} ${esc(slot.label)}</div>
+              ${list
+                .map(
+                  (a) => `<div class="list-row">
+                    <div class="flex">${renderAvatarSvg({ ...sample, [slot.id]: a.id }, 44)}<div><div class="font-bold">${esc(a.icon)} ${esc(a.name)}</div><div class="small text-muted">${esc(a.description)}</div></div></div>
+                    <div class="flex" style="gap:6px;">
+                      <input type="number" min="0" class="input" style="width:90px;min-height:36px;" value="${a.price}" data-cat-price="${a.id}" aria-label="${esc(a.name)} 가격" />
+                      <button type="button" class="btn btn-primary btn-sm" data-cat-add="${a.id}">진열</button>
+                    </div>
+                  </div>`
+                )
+                .join('')}`;
+          }).join('')}
+        </div>
+        <div class="flex-between mt-3">
+          <button type="button" class="btn btn-ghost" data-cat-close>닫기</button>
+          <button type="button" class="btn btn-mint" data-cat-add-all>남은 아이템 모두 진열</button>
+        </div>`
+        : `<p class="text-muted">모든 꾸미기 아이템이 이미 가게에 있어요! 🎉</p><button type="button" class="btn btn-ghost" data-cat-close>닫기</button>`
+    }
+  `);
+  const added = new Set();
+  const add = (id) =>
+    api(`/api/teacher/classrooms/${cls.id}/shop-items`, {
+      method: 'POST',
+      body: { category: 'avatar', avatarItemId: id, price: m.querySelector(`[data-cat-price="${id}"]`)?.value },
+    });
+  m.querySelectorAll('[data-cat-close]').forEach((b) => b.addEventListener('click', closeModal));
+  m.querySelectorAll('[data-cat-add]').forEach((b) =>
+    b.addEventListener('click', async () => {
+      try {
+        await add(b.getAttribute('data-cat-add'));
+        added.add(b.getAttribute('data-cat-add'));
+        b.closest('.list-row').remove();
+        showToast('꾸미기 가게에 진열했어요!', 'mint');
+        reload();
+      } catch (err) {
+        showToast(err.message, 'peach');
+      }
+    })
+  );
+  m.querySelector('[data-cat-add-all]')?.addEventListener('click', async () => {
+    try {
+      const rest = missing.filter((a) => !added.has(a.id));
+      for (const a of rest) await add(a.id);
+      closeModal();
+      showToast(`${rest.length}개를 꾸미기 가게에 진열했어요!`, 'mint');
+      reload();
+    } catch (err) {
+      showToast(err.message, 'peach');
+    }
+  });
+}
+
 function renderCreditPill(credit) {
   if (!credit) return '<span class="small text-soft">-</span>';
   const cls = { A: 'pill-mint', B: 'pill-sky', C: 'pill-butter', D: 'pill-rose' }[credit.grade] || '';
   return `<span class="pill ${cls}" title="${esc(credit.label)} · ${credit.score}점">${credit.grade}</span>`;
 }
 
-function renderEconTransfer(dash) {
-  const a = dash.advanced || {};
-  const list = dash.transfers || [];
-  const pending = list.filter((t) => t.status === 'pending');
-  const history = list.filter((t) => t.status !== 'pending').slice(0, 30);
-  const statusPill = {
-    completed: '<span class="pill pill-mint">완료</span>',
-    rejected: '<span class="pill pill-rose">반려</span>',
-    canceled: '<span class="pill">학생 취소</span>',
-  };
-  const who = (t) => `${t.from.number}번 ${esc(t.from.name)} → ${t.to.number}번 ${esc(t.to.name)}`;
-  return `
-    <div class="grid grid-2">
-      <div class="card card-economy">
-        <h3 style="margin:0 0 6px;">⏳ 승인 대기 중인 친구 송금 (${pending.length})</h3>
-        <p class="small text-muted" style="margin:0 0 12px;">
-          ${a.enableTransfer ? '사용 중' : '<b>꺼짐</b> (학급 설정에서 켤 수 있어요)'} ·
-          ${a.transferNeedsApproval ? '선생님 승인 후 이체' : '승인 없이 바로 이체'} · 1인 하루 한도 <b>${formatNum(a.transferDailyLimit)} 위드</b>
-        </p>
-        ${
-          pending.length
-            ? `<div class="stack">${pending
-                .map((t) => {
-                  const sender = dash.students.find((s) => s.id === t.fromStudentId);
-                  return `
-                <div class="list-row">
-                  <div>
-                    <div class="font-bold">${who(t)}</div>
-                    <div class="small text-muted">${formatNum(t.amount)} 위드${t.memo ? ` · “${esc(t.memo)}”` : ''} · 보내는 학생 잔액 ${formatNum(sender?.balance || 0)} 위드 · ${formatDateTime(t.createdAt)}</div>
-                  </div>
-                  <div class="flex" style="gap:6px;">
-                    <button class="btn btn-mint btn-sm" data-proc-trf="${esc(t.id)}" data-proc-act="approve">승인</button>
-                    <button class="btn btn-danger btn-sm" data-proc-trf="${esc(t.id)}" data-proc-act="reject">반려</button>
-                  </div>
-                </div>`;
-                })
-                .join('')}</div>`
-            : '<p class="text-muted small">대기 중인 송금이 없어요.</p>'
-        }
+// ---------- 학생 비밀번호 초기화 (1명 / 반 전체) ----------
+
+function openResetPinModal(dash, students) {
+  const single = students.length === 1;
+  if (!students.length) return showToast('초기화할 학생이 없어요.', 'peach');
+  const title = single ? `${students[0].number}번 ${esc(students[0].name)}` : `반 전체 ${students.length}명`;
+  const m = openModal(`
+    <h3 style="margin:0 0 6px;">🔑 비밀번호 초기화 — ${title}</h3>
+    <p class="small text-muted" style="margin:0 0 12px;">새 비밀번호로 바꾸면 그 학생이 다른 기기에 로그인해 둔 화면은 자동으로 로그아웃돼요.</p>
+    <form id="reset-pin-form" class="stack">
+      <label class="flex small font-bold" style="cursor:pointer;">
+        <input type="radio" name="mode" value="same" checked style="width:18px;height:18px;" /> ${single ? '내가 정한 번호로' : '모두 같은 번호로'}
+      </label>
+      <div class="field" id="same-pin-field" style="margin-left:26px;">
+        <input name="pin" class="input" inputmode="numeric" maxlength="4" pattern="\\d{4}" value="1234" aria-label="새 4자리 숫자 비밀번호" />
       </div>
-      <div class="card">
-        <h3 style="margin:0 0 10px;">📒 최근 송금 기록</h3>
-        ${
-          history.length
-            ? `<div class="stack" style="max-height:430px;overflow-y:auto;">${history
-                .map(
-                  (t) => `
-              <div class="list-row">
-                <div>
-                  <div class="font-bold small">${who(t)} ${statusPill[t.status] || ''}</div>
-                  <div class="small text-muted">${t.memo ? `“${esc(t.memo)}” · ` : ''}${formatDateTime(t.createdAt)}</div>
-                </div>
-                <span class="font-bold">${formatNum(t.amount)} 위드</span>
-              </div>`
-                )
-                .join('')}</div>`
-            : '<p class="text-muted small">아직 송금 기록이 없어요.</p>'
-        }
+      <label class="flex small font-bold" style="cursor:pointer;">
+        <input type="radio" name="mode" value="random" style="width:18px;height:18px;" /> ${single ? '무작위 4자리 숫자로' : '학생마다 다른 무작위 4자리 숫자로'}
+      </label>
+      <div class="flex-between">
+        <button type="button" class="btn btn-ghost" data-close-modal>취소</button>
+        <button type="submit" class="btn btn-primary">초기화</button>
       </div>
-    </div>
+    </form>
+    <div id="reset-pin-result"></div>
+  `);
+  const form = m.querySelector('#reset-pin-form');
+  m.querySelector('[data-close-modal]').addEventListener('click', closeModal);
+  form.querySelectorAll('input[name="mode"]').forEach((r) =>
+    r.addEventListener('change', () => {
+      m.querySelector('#same-pin-field').style.display = form.mode.value === 'same' ? '' : 'none';
+    })
+  );
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const mode = form.mode.value;
+    const pin = form.pin.value.trim();
+    if (mode === 'same' && !/^\d{4}$/.test(pin)) return showToast('4자리 숫자를 입력해 주세요.', 'peach');
+    if (!single && !confirm(`${students.length}명의 비밀번호를 모두 바꿀까요? 지금 쓰던 비밀번호로는 더 이상 들어갈 수 없어요.`)) return;
+    try {
+      let results;
+      if (single) {
+        const res = await api(`/api/teacher/students/${students[0].id}/reset-pin`, {
+          method: 'POST',
+          body: mode === 'random' ? { random: true } : { pin },
+        });
+        results = [{ number: students[0].number, name: students[0].name, pin: res.pin }];
+      } else {
+        const res = await api(`/api/teacher/classrooms/${dash.classroom.id}/reset-pins`, {
+          method: 'POST',
+          body: mode === 'random' ? { mode: 'random' } : { mode: 'same', pin },
+        });
+        results = res.results;
+      }
+      form.style.display = 'none';
+      m.querySelector('#reset-pin-result').innerHTML = `
+        <div class="card-soft small mb-2">✅ ${results.length}명의 비밀번호를 바꿨어요. 이 창을 닫으면 번호를 다시 볼 수 없으니, 필요하면 지금 인쇄해 두세요.</div>
+        <div class="table-wrap" style="max-height:320px;overflow-y:auto;">
+          <table class="data-table">
+            <thead><tr><th>번호</th><th>이름</th><th>새 비밀번호</th></tr></thead>
+            <tbody>${results
+              .map((r) => `<tr><td>${r.number}번</td><td>${esc(r.name)}</td><td class="font-bold" style="letter-spacing:0.2em;">${esc(r.pin)}</td></tr>`)
+              .join('')}</tbody>
+          </table>
+        </div>
+        <div class="flex-between mt-3">
+          <button type="button" class="btn btn-sky" id="print-pin-slips">🖨️ 학생별 안내 쪽지 인쇄</button>
+          <button type="button" class="btn btn-primary" id="close-pin-result">닫기</button>
+        </div>`;
+      m.querySelector('#print-pin-slips').addEventListener('click', () => printPinSlips(dash.classroom, results));
+      m.querySelector('#close-pin-result').addEventListener('click', closeModal);
+    } catch (err) {
+      showToast(err.message, 'peach');
+    }
+  });
+}
+
+function printPinSlips(cls, results) {
+  const win = window.open('', '_blank');
+  if (!win) return showToast('팝업이 막혀 있어요. 브라우저에서 팝업을 허용해 주세요.', 'peach');
+  const joinUrl = getStudentJoinUrl(cls.classCode);
+  const css = `
+    body{font-family:'Jua','Apple SD Gothic Neo','Malgun Gothic',sans-serif;margin:0;background:#fdf8f0;color:#4a4038}
+    .toolbar{position:sticky;top:0;background:#fff;padding:10px 16px;border-bottom:1px solid #eee;display:flex;gap:10px;align-items:center}
+    .toolbar button{font:inherit;font-weight:800;padding:8px 16px;border-radius:999px;border:0;background:#ff9482;color:#fff;cursor:pointer}
+    .sheet{display:grid;grid-template-columns:repeat(3,1fr);gap:0;max-width:780px;margin:16px auto;background:#fff}
+    .slip{border:1.5px dashed #cfc3b2;padding:14px 12px;text-align:center;page-break-inside:avoid}
+    .slip .who{font-weight:800;font-size:1.05rem} .slip .pin{font-size:2rem;font-weight:900;letter-spacing:.3em;margin:6px 0}
+    .slip .meta{font-size:.72rem;color:#8a7f73;word-break:break-all}
+    @media print{body{background:#fff}.toolbar{display:none}.sheet{margin:0 auto}}
   `;
+  win.document.open();
+  win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>${esc(cls.className)} 새 비밀번호 안내</title><style>${css}</style></head>
+    <body><div class="toolbar"><button onclick="window.print()">🖨️ 인쇄</button><span style="font-size:.85rem;color:#8a7f73;">점선을 따라 잘라서 한 명씩 나눠 주세요</span></div>
+    <div class="sheet">${results
+      .map(
+        (r) => `<div class="slip"><div class="who">${r.number}번 ${esc(r.name)}</div><div class="pin">${esc(r.pin)}</div>
+        <div class="meta">학급 코드 <b>${esc(cls.classCode)}</b><br/>${esc(joinUrl)}</div></div>`
+      )
+      .join('')}</div></body></html>`);
+  win.document.close();
 }
 
 function renderDiariesTab(dash, preset) {
@@ -1125,24 +1236,13 @@ function renderSettingsTab(dash, preset) {
           <div class="divider"></div>
           <h4 style="margin:0;">🚀 심화 경제 기능</h4>
           <div class="grid grid-2">
-            <label class="flex small font-bold" style="cursor:pointer;">
-              <input type="checkbox" name="enableTransfer" ${dash.advanced?.enableTransfer ? 'checked' : ''} style="width:18px;height:18px;" /> 학생 간 위드 송금 사용
-            </label>
-            <label class="flex small font-bold" style="cursor:pointer;">
-              <input type="checkbox" name="transferNeedsApproval" ${dash.advanced?.transferNeedsApproval ? 'checked' : ''} style="width:18px;height:18px;" /> 송금은 선생님 승인 후 이체
-            </label>
-          </div>
-          <div class="grid grid-2">
-            <div class="field">
-              <label>1인 하루 송금 한도 (위드)</label>
-              <input name="transferDailyLimit" type="number" min="1" class="input" value="${dash.advanced?.transferDailyLimit ?? 100}" />
-            </div>
-            <label class="flex small font-bold" style="cursor:pointer;align-self:end;min-height:44px;">
+            <label class="flex small font-bold" style="cursor:pointer;min-height:44px;">
               <input type="checkbox" name="enableCredit" ${dash.advanced?.enableCredit ? 'checked' : ''} style="width:18px;height:18px;" /> 신용등급(A~D) 사용
             </label>
           </div>
           <p class="small text-soft" style="margin:0;">신용등급은 최근 30일 <b>역할 성실도·저축 습관·약속 지키기</b>로 정해지고, 학생 본인과 선생님만 볼 수 있어요. A등급은 저축 이자 +2%p, B등급은 +1%p를 더 받아요.</p>
           ${renderRoleWorkSettings(dash)}
+          ${renderPaymasterSettings(dash)}
           <button type="submit" class="btn btn-primary">설정 저장하기</button>
         </form>
       </div>
@@ -1327,7 +1427,7 @@ function openSeasonCloseModal(dash, reload) {
     <h3 style="margin:0 0 6px;">🎬 '${esc(a.seasonName || '1학기')}' 시즌 마무리하기</h3>
     <div class="card-soft small mb-2">
       ✅ 모든 학생의 레벨·XP·위드·뱃지·일기 수를 <b>명예의 전당</b>에 보관해요 (학생은 자기 기록만 볼 수 있어요).<br/>
-      ✅ 대기 중인 상점 구매·송금 요청은 반려되고, 아직 정산 안 된 역할 체크는 이번 시즌으로 마감돼요.<br/>
+      ✅ 대기 중인 상점 구매 요청은 반려되고, 아직 정산 안 된 역할 체크는 이번 시즌으로 마감돼요.<br/>
       ✅ 감정일기와 거래 내역은 지워지지 않아요.
     </div>
     <form id="season-close-form" class="stack">
@@ -1401,25 +1501,13 @@ function bindTabListeners(container, dash, preset, reload) {
   const cls = dash.classroom;
   bindImportCard(container, dash, reload);
   bindFameTab(container, dash, reload);
+  bindTasksTab(container, dash, reload);
+  bindAuditPanel(container, dash, reload);
 
-  // Phase 3: 리포트 · 송금 승인 · 시즌 · 내보내기
+  // Phase 3: 리포트 · 시즌 · 내보내기
   container.querySelector('#print-all-reports-btn')?.addEventListener('click', () => openReportModal(dash, null));
   container.querySelectorAll('[data-report-stu]').forEach((btn) => {
     btn.addEventListener('click', () => openReportModal(dash, btn.getAttribute('data-report-stu'), btn.getAttribute('data-stu-name')));
-  });
-  container.querySelectorAll('[data-proc-trf]').forEach((btn) => {
-    btn.addEventListener('click', async () => {
-      try {
-        await api(`/api/teacher/transfers/${btn.getAttribute('data-proc-trf')}/process`, {
-          method: 'POST',
-          body: { action: btn.getAttribute('data-proc-act') },
-        });
-        showToast(btn.getAttribute('data-proc-act') === 'approve' ? '송금을 승인했어요! 위드가 옮겨졌어요.' : '송금을 반려했어요.', 'mint');
-        reload();
-      } catch (err) {
-        showToast(err.message, 'peach');
-      }
-    });
   });
   container.querySelector('#close-season-btn')?.addEventListener('click', () => openSeasonCloseModal(dash, reload));
   container.querySelectorAll('[data-view-season]').forEach((btn) => {
@@ -1521,37 +1609,18 @@ function bindTabListeners(container, dash, preset, reload) {
   });
 
   container.querySelectorAll('[data-reset-pin]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const sid = btn.getAttribute('data-reset-pin');
-      const sname = btn.getAttribute('data-stu-name');
-      const m = openModal(`
-        <h3 style="margin:0 0 8px;">🔑 비밀번호 초기화 — ${esc(sname)}</h3>
-        <form id="reset-pin-form" class="stack">
-          <div class="field">
-            <label>새 4자리 숫자 비밀번호</label>
-            <input name="pin" class="input" maxlength="4" pattern="\\d{4}" value="1234" required />
-          </div>
-          <div class="flex-between">
-            <button type="button" class="btn btn-ghost" onclick="document.getElementById('wv-modal-backdrop').click()">취소</button>
-            <button type="submit" class="btn btn-primary">초기화</button>
-          </div>
-        </form>
-      `);
-      m.querySelector('#reset-pin-form').addEventListener('submit', async (e) => {
-        e.preventDefault();
-        try {
-          const res = await api(`/api/teacher/students/${sid}/reset-pin`, {
-            method: 'POST',
-            body: { pin: e.target.pin.value },
-          });
-          closeModal();
-          showToast(res.message, 'mint');
-        } catch (err) {
-          showToast(err.message, 'peach');
-        }
-      });
-    });
+    btn.addEventListener('click', () =>
+      openResetPinModal(dash, [
+        { id: btn.getAttribute('data-reset-pin'), name: btn.getAttribute('data-stu-name'), number: Number(btn.getAttribute('data-stu-num')) },
+      ])
+    );
   });
+  container.querySelector('#reset-all-pins-btn')?.addEventListener('click', () =>
+    openResetPinModal(
+      dash,
+      dash.students.filter((x) => x.status === 'active')
+    )
+  );
 
   container.querySelectorAll('[data-toggle-status]').forEach((btn) => {
     btn.addEventListener('click', async () => {
@@ -1720,7 +1789,7 @@ function bindTabListeners(container, dash, preset, reload) {
   container.querySelector('#add-shop-item-btn')?.addEventListener('click', () => {
     const sec = SHOP_SECTIONS.find((x) => x.id === tState.shopSection) || SHOP_SECTIONS[0];
     if (sec.id === 'avatar') {
-      showToast('꾸미기 아이템은 그림이 정해져 있어서 새로 추가할 수 없어요. 가격·재고는 지금 상품을 지우고 다시 정할 수 있어요.', 'peach', 4200);
+      openAvatarCatalogModal(dash, reload);
       return;
     }
     const form = {
@@ -1830,11 +1899,9 @@ function bindTabListeners(container, dash, preset, reload) {
         missionGoalXp: Number(f.missionGoalXp.value || 1000),
         classFundGoal: Number(f.classFundGoal.value || 500),
         classFundReward: f.classFundReward.value.trim(),
-        enableTransfer: f.enableTransfer.checked,
-        transferNeedsApproval: f.transferNeedsApproval.checked,
-        transferDailyLimit: Number(f.transferDailyLimit.value || 100),
         enableCredit: f.enableCredit.checked,
         ...readRoleWorkSettings(f),
+        ...readPaymasterSettings(f),
       },
     });
     showToast('학급 설정이 저장되었어요! 학년군 프리셋도 바로 반영됐어요.', 'mint', 3000);
