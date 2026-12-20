@@ -20,6 +20,8 @@ import * as cf from './classFeatures.js';
 import * as rw from './roleWork.js';
 import * as asg from './assignments.js';
 import * as audit from './auditLog.js';
+import * as pay from './payroll.js';
+import * as qp from './quickPresets.js';
 import { ensureDemoBandClasses } from './demoClasses.js';
 
 const STORAGE_KEY = 'with_village_local_db_v1';
@@ -379,42 +381,9 @@ function computeBoard(db, cls) {
   };
 }
 
+// 주급 규칙은 payroll.js 한 곳에 있어요 (서버와 같이 씀)
 function computeSettlementPreview(db, cls, periodKey = currentWeekKey()) {
-  const items = db.students
-    .filter((s) => s.classroomId === cls.id && s.status === 'active')
-    .sort((a, b) => a.number - b.number)
-    .map((s) => {
-      const role = db.roles.find((r) => r.id === s.roleId);
-      const checks = db.roleChecks.filter((c) => c.classroomId === cls.id && c.studentId === s.id && !c.settledPeriodKey);
-      const done = checks.filter((c) => c.status === 'done').length;
-      const missed = checks.filter((c) => c.status === 'missed').length;
-      const rate = done + missed > 0 ? done / (done + missed) : 1;
-      const gross = role ? Math.round(role.salary * rate) : 0;
-      const taxRate = cls.enableTax ? Number(cls.taxRate || 0) : 0;
-      const tax = gross > 0 ? Math.round((gross * taxRate) / 100) : 0;
-      return {
-        studentId: s.id,
-        number: s.number,
-        name: s.name,
-        roleTitle: role ? role.title : '역할 미배정',
-        baseSalary: role ? role.salary : 0,
-        doneCount: done,
-        missedCount: missed,
-        ratePercent: Math.round(rate * 100),
-        gross,
-        tax,
-        net: Math.max(0, gross - tax),
-      };
-    });
-  return {
-    periodKey,
-    alreadySettled: db.settlements.some((st) => st.classroomId === cls.id && st.periodKey === periodKey),
-    taxRate: cls.enableTax ? Number(cls.taxRate || 0) : 0,
-    totalGross: items.reduce((a, b) => a + b.gross, 0),
-    totalTax: items.reduce((a, b) => a + b.tax, 0),
-    totalNet: items.reduce((a, b) => a + b.net, 0),
-    items,
-  };
+  return pay.computeSettlementPreview(db, cls, periodKey, todayLocal());
 }
 
 function fail(status, msg) {
@@ -620,7 +589,8 @@ async function handleLocalApiInner(path, options = {}, token = '') {
       gradeBand: band,
       currencyName: '위드',
       payCycle: 'weekly',
-      payDayLabel: '금요일',
+      payDay: pay.PAYROLL_DEFAULTS.payDay,
+      payDayLabel: pay.WEEKDAY_LABELS[pay.PAYROLL_DEFAULTS.payDay],
       taxRate: preset.defaultTaxRate,
       enableTax: preset.enableTaxByDefault,
       enableBank: preset.enableBankByDefault,
@@ -676,6 +646,8 @@ async function handleLocalApiInner(path, options = {}, token = '') {
       titleProposals: rw.describeTitleProposals(db, db.titleProposals.filter((p) => p.classroomId === cls.id && p.status !== 'cancelled')).slice(0, 40),
       roleWork: { ...rw.roleWorkSettings(cls), ...asg.paymasterSettings(cls) },
       assignments: asg.teacherAssignmentsView(db, cls),
+      quickPresets: qp.quickPresetsOf(cls),
+      payroll: pay.payrollSettings(cls),
       shopItems: db.shopItems.filter((i) => i.classroomId === cls.id && i.isActive),
       purchases,
       transactions: db.transactions.filter((x) => x.classroomId === cls.id).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
@@ -713,8 +685,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     // 서버(server.js)의 설정 저장과 같은 규칙: 정해진 항목만, 정해진 범위 안에서 바꿉니다
     if (body.className !== undefined) cls.className = String(body.className).trim() || cls.className;
     if (['low', 'mid', 'high'].includes(body.gradeBand)) cls.gradeBand = body.gradeBand;
-    if (body.payCycle === 'weekly' || body.payCycle === 'monthly') cls.payCycle = body.payCycle;
-    if (body.payDayLabel !== undefined) cls.payDayLabel = String(body.payDayLabel).trim();
+    pay.applyPayrollSettings(cls, body);
     if (body.taxRate !== undefined) cls.taxRate = Math.max(0, Math.min(50, Number(body.taxRate) || 0));
     if (body.enableTax !== undefined) cls.enableTax = Boolean(body.enableTax);
     if (body.enableBank !== undefined) cls.enableBank = Boolean(body.enableBank);
@@ -880,7 +851,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     let totalTax = 0;
     for (const it of pv.items) {
       if (it.net > 0) {
-        addTx(db, cls.id, it.studentId, 'salary', it.net, `${periodKey} ${it.roleTitle} 급여 (${it.ratePercent}%)`, t.id, periodKey);
+        addTx(db, cls.id, it.studentId, 'salary', it.net, pay.salaryReason(periodKey, it), t.id, periodKey);
         totalPaid += it.net;
       }
       totalTax += it.tax;
@@ -891,6 +862,19 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     saveDb(db);
     emitLocal('economy_updated', cls.id);
     return { totalPaid, totalTax };
+  }
+
+  m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/quick-presets$/);
+  if (method === 'PUT' && m) {
+    const cls = ownedCls(needTeacher(), m[1]);
+    let presets;
+    try {
+      presets = qp.applyQuickPresets(cls, body, genId);
+    } catch (err) {
+      fail(err.status || 400, err.message);
+    }
+    saveDb(db);
+    return { ok: true, presets };
   }
 
   m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/manual-reward$/);
@@ -905,6 +889,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     if (money === 0 && xpAmt === 0) fail(400, '위드 또는 XP 값을 입력해 주세요.');
     const results = [];
     for (const sid of ids) {
+      if (!db.students.some((s) => s.id === sid && s.classroomId === m[1])) continue;
       if (money) addTx(db, m[1], sid, money > 0 ? 'bonus' : 'fine', money, reason, t.id);
       if (xpAmt > 0) results.push({ studentId: sid, ...addXp(db, m[1], sid, xpAmt, 'praise', body.selTag, reason) });
     }
@@ -1097,7 +1082,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     const diaries = db.diaries.filter((d) => d.studentId === student.id).sort((a, b) => (a.date < b.date ? 1 : -1));
     return {
       today,
-      classroom: { ...classroom, ...adv.advancedSettings(classroom), ...rw.roleWorkSettings(classroom) },
+      classroom: { ...classroom, ...adv.advancedSettings(classroom), ...rw.roleWorkSettings(classroom), payCycle: 'weekly', payDayLabel: pay.payrollSettings(classroom).payDayLabel },
       student: sanitizeStudent(db, student, true),
       role: rw.describeRoles(db.roles.filter((r) => r.id === student.roleId && r.isActive))[0] || null,
       todayCheck: db.roleChecks.find((c) => c.studentId === student.id && c.date === today) || null,

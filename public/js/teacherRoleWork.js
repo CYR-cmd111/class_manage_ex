@@ -1,4 +1,4 @@
-// 선생님 화면 v1.4: 역할 도감으로 역할 만들기 · 업무 보고 확인 · 학생 칭호 제안 처리 · 빠른 위드 지급
+// 선생님 화면 v1.4: 역할 도감으로 역할 만들기 · 업무 보고 확인 · 학생 칭호 제안 처리 (빠른 상벌금은 teacherQuick.js)
 // teacher.js가 그리는 탭 안에 끼워 넣는 조각들입니다.
 
 import { api, esc, formatNum, formatDateTime } from './api.js';
@@ -6,10 +6,6 @@ import { showToast, openModal, closeModal } from './components.js';
 import { WORK_KINDS, ROLE_CATALOG, ROLE_CATALOG_GROUPS, DEFAULT_ROLE_TASK } from './localPresets.js';
 
 const DEFAULT_SALARY = { low: 50, mid: 80, high: 110 };
-const QUICK_AMOUNTS = [5, 10, 20, 50];
-const QUICK_REASONS = ['발표를 잘했어요', '친구를 도왔어요', '정리정돈 최고', '숙제 완료', '규칙을 잘 지켰어요', '모둠 활동 우수'];
-
-const quick = { selected: new Set(), amount: 10, reason: QUICK_REASONS[0] };
 
 /* ---------- 1인1역 목록 ---------- */
 
@@ -222,42 +218,6 @@ export function renderTitleProposalsCard(dash) {
   `;
 }
 
-/* ---------- 빠른 위드 지급 (1인1역과 상관없이) ---------- */
-
-export function renderQuickGiveCard(dash) {
-  const active = dash.students.filter((s) => s.status === 'active');
-  for (const id of [...quick.selected]) if (!active.some((s) => s.id === id)) quick.selected.delete(id);
-  return `
-    <div class="card card-economy mb-3" id="quick-give-card">
-      <div class="flex-between mb-2">
-        <div>
-          <h3 style="margin:0;">⚡ 빠른 위드 지급</h3>
-          <p class="small text-muted" style="margin:2px 0 0;">1인1역과 상관없이 칭찬할 때 바로 줘요. 잘못 줬으면 경제 › 통장로그에서 취소할 수 있어요.</p>
-        </div>
-        <button type="button" class="btn btn-ghost btn-sm" id="qg-all">${quick.selected.size === active.length && active.length ? '전체 해제' : '반 전체'}</button>
-      </div>
-      <div class="flex-wrap mb-2" style="gap:6px;">
-        ${active
-          .map((s) => `<button type="button" class="btn btn-sm ${quick.selected.has(s.id) ? 'btn-butter' : 'btn-ghost'}" data-qg-stu="${esc(s.id)}">${s.number}. ${esc(s.name)}</button>`)
-          .join('')}
-      </div>
-      <div class="flex-wrap mb-2" style="gap:6px;align-items:center;">
-        <span class="small font-bold">얼마나?</span>
-        ${QUICK_AMOUNTS.map((a) => `<button type="button" class="btn btn-sm ${quick.amount === a ? 'btn-mint' : 'btn-ghost'}" data-qg-amt="${a}">+${a}</button>`).join('')}
-        <input type="number" class="input" id="qg-amount" style="width:90px;min-height:36px;padding:2px 8px;" value="${quick.amount}" title="빼야 할 때는 -10처럼 입력" />
-        <span class="small text-muted">위드</span>
-      </div>
-      <div class="flex-wrap mb-2" style="gap:6px;">
-        ${QUICK_REASONS.map((r) => `<button type="button" class="prompt-chip" data-qg-reason="${esc(r)}" style="${quick.reason === r ? 'outline:2px solid var(--mint);' : ''}">${esc(r)}</button>`).join('')}
-      </div>
-      <div class="flex" style="gap:8px;">
-        <input class="input" id="qg-reason" value="${esc(quick.reason)}" placeholder="사유" maxlength="60" />
-        <button type="button" class="btn btn-primary" id="qg-send" style="white-space:nowrap;">${quick.selected.size}명에게 주기</button>
-      </div>
-    </div>
-  `;
-}
-
 /* ---------- 학급 설정에 들어가는 항목 ---------- */
 
 export function renderRoleWorkSettings(dash) {
@@ -334,65 +294,5 @@ export function bindTeacherRoleWork(container, dash, reload) {
         showToast(err.message, 'peach');
       }
     });
-  });
-
-  // 빠른 위드 지급
-  const card = container.querySelector('#quick-give-card');
-  if (!card) return;
-  const sendBtn = card.querySelector('#qg-send');
-  const syncCount = () => (sendBtn.textContent = `${quick.selected.size}명에게 주기`);
-  card.querySelectorAll('[data-qg-stu]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const id = btn.getAttribute('data-qg-stu');
-      if (quick.selected.has(id)) quick.selected.delete(id);
-      else quick.selected.add(id);
-      btn.classList.toggle('btn-butter');
-      btn.classList.toggle('btn-ghost');
-      syncCount();
-    });
-  });
-  card.querySelector('#qg-all').addEventListener('click', () => {
-    const active = dash.students.filter((s) => s.status === 'active');
-    if (quick.selected.size === active.length) quick.selected.clear();
-    else active.forEach((s) => quick.selected.add(s.id));
-    reload();
-  });
-  const amountInput = card.querySelector('#qg-amount');
-  card.querySelectorAll('[data-qg-amt]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      quick.amount = Number(btn.getAttribute('data-qg-amt'));
-      amountInput.value = quick.amount;
-      card.querySelectorAll('[data-qg-amt]').forEach((b) => {
-        b.classList.toggle('btn-mint', b === btn);
-        b.classList.toggle('btn-ghost', b !== btn);
-      });
-    });
-  });
-  const reasonInput = card.querySelector('#qg-reason');
-  card.querySelectorAll('[data-qg-reason]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      quick.reason = btn.getAttribute('data-qg-reason');
-      reasonInput.value = quick.reason;
-      card.querySelectorAll('[data-qg-reason]').forEach((b) => (b.style.outline = b === btn ? '2px solid var(--mint)' : ''));
-    });
-  });
-  sendBtn.addEventListener('click', async () => {
-    const amount = Math.round(Number(amountInput.value || 0));
-    const reason = reasonInput.value.trim() || '선생님 칭찬';
-    if (!quick.selected.size) return showToast('위드를 줄 학생을 골라 주세요.', 'peach');
-    if (!amount) return showToast('위드 금액을 입력해 주세요.', 'peach');
-    try {
-      const res = await api(`/api/teacher/classrooms/${cls.id}/manual-reward`, {
-        method: 'POST',
-        body: { studentIds: [...quick.selected], moneyAmount: amount, xpAmount: 0, reason },
-      });
-      showToast(`${res.count}명에게 ${amount > 0 ? '+' : ''}${formatNum(amount)} 위드! (${reason})`, 'mint', 3000);
-      quick.selected.clear();
-      quick.amount = amount;
-      quick.reason = reason;
-      reload();
-    } catch (err) {
-      showToast(err.message, 'peach');
-    }
   });
 }

@@ -424,6 +424,98 @@ export async function runScenario(call, label) {
   r = await call('DELETE', `/api/teacher/assignments/${asg1}`, null, T);
   ok(r.s === 200 && !(await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.assignments.some((x) => x.id === asg1), '과제 삭제');
 
+  // --- v1.6: 빠른 상벌금 프리셋 (SEL 역량) ---
+  let dq = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j;
+  const defaultPresetCount = dq.quickPresets.length;
+  ok(
+    defaultPresetCount >= 25 &&
+      ['aware', 'self', 'empathy', 'collab', 'responsibility', 'challenge'].every((t) => dq.quickPresets.some((p) => p.selTag === t && p.amount > 0)) &&
+      dq.quickPresets.some((p) => p.amount < 0 && p.xp === 0),
+    '기본 프리셋: SEL 6역량별 칭찬 + 약속(차감, XP 0)',
+    defaultPresetCount
+  );
+  r = await call('PUT', `/api/teacher/classrooms/${cid}/quick-presets`, { presets: [{ label: '', amount: 5 }] }, T);
+  ok(r.s === 400, '프리셋 이름 없으면 거절', r.s);
+  r = await call('PUT', `/api/teacher/classrooms/${cid}/quick-presets`, { presets: Array.from({ length: 61 }, (_, i) => ({ label: `p${i}`, amount: 1 })) }, T);
+  ok(r.s === 400, '프리셋 60개 넘으면 거절', r.s);
+  r = await call('PUT', `/api/teacher/classrooms/${cid}/quick-presets`, { presets: [{ label: 'x', amount: 5 }] }, O);
+  ok(r.s === 404, '다른 선생님은 우리 반 프리셋 못 바꿈', r.s);
+  r = await call(
+    'PUT',
+    `/api/teacher/classrooms/${cid}/quick-presets`,
+    {
+      presets: [
+        { label: '질문을 많이 했어요', selTag: 'aware', amount: 7, xp: 4 },
+        { label: '떠들었어요', selTag: 'self', amount: -3, xp: 9 },
+        { label: 'XP만 주기', selTag: 'bogus', amount: 0, xp: 5 },
+      ],
+    },
+    T
+  );
+  ok(r.s === 200 && r.j.presets.length === 3 && r.j.presets[1].xp === 0 && r.j.presets[2].selTag === null, '프리셋 저장 (차감은 XP 0, 모르는 역량은 기타)', r.s);
+  dq = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j;
+  ok(dq.quickPresets.length === 3 && dq.quickPresets[0].label === '질문을 많이 했어요', '저장한 프리셋이 대시보드에 보임');
+  r = await call('PUT', `/api/teacher/classrooms/${cid}/quick-presets`, { reset: true }, T);
+  ok(r.s === 200 && r.j.presets.length === defaultPresetCount, '기본 프리셋으로 되돌리기');
+  const qStu = dq.students.find((s) => s.id === st[3].id);
+  const qXpBefore = qStu.xp;
+  r = await call('POST', `/api/teacher/classrooms/${cid}/manual-reward`, { studentIds: [st[3].id], moneyAmount: -3, xpAmount: 0, selTag: 'self', reason: '약속 시간에 늦었어요' }, T);
+  dq = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j;
+  const qStu2 = dq.students.find((s) => s.id === st[3].id);
+  ok(r.s === 200 && qStu2.balance === qStu.balance - 3 && qStu2.xp === qXpBefore, '차감: 위드만 빠지고 XP는 그대로', `${qStu.balance}->${qStu2.balance}`);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/manual-reward`, { studentIds: [st[3].id, st[4].id], moneyAmount: 10, xpAmount: 5, selTag: 'empathy', reason: '친구의 마음을 먼저 물어봤어요' }, T);
+  ok(r.s === 200 && r.j.count === 2, '프리셋으로 여러 명 한꺼번에 보상');
+  r = await call('GET', `/api/teacher/classrooms/${cid}/audit?kind=action`, null, T);
+  ok(r.j.rows.some((x) => x.summary.includes('프리셋')), '감사 로그: 프리셋 수정 기록');
+
+  // --- v1.6: 주급 정산 기준 ---
+  r = await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { payDay: 3, payRule: 'tier', fullPayRate: 80, halfPayRate: 50, enableTax: false, payCycle: 'monthly' }, T);
+  dq = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j;
+  ok(
+    dq.payroll.payDayLabel === '수요일' && dq.payroll.payCycle === 'weekly' && dq.classroom.payCycle === 'weekly' && dq.settlementPreview.payday.label === '수요일',
+    '급여일 요일 설정 · 늘 주급',
+    JSON.stringify(dq.payroll)
+  );
+  await call('POST', `/api/teacher/classrooms/${cid}/settle-salaries`, { periodKey: 'T-W1' }, T); // 앞선 체크 정리
+  r = await call('POST', `/api/teacher/classrooms/${cid}/roles`, { title: '주급 점검 역할', icon: '🧪', salary: 100, capacity: 5 }, T);
+  const payRoleId = r.j.role.id;
+  for (const s of st.slice(3, 8)) await call('PATCH', `/api/teacher/students/${s.id}`, { roleId: payRoleId }, T);
+  const plan = { [st[3].id]: 'ddddm', [st[4].id]: 'dddmm', [st[5].id]: 'dmmmm', [st[6].id]: 'aaaaa' };
+  const statusOf = { d: 'done', m: 'missed', a: 'absent' };
+  const days = ['2026-01-05', '2026-01-06', '2026-01-07', '2026-01-08', '2026-01-09'];
+  for (let i = 0; i < days.length; i++) {
+    const checks = Object.entries(plan).map(([studentId, p]) => ({ studentId, status: statusOf[p[i]] }));
+    await call('POST', `/api/teacher/classrooms/${cid}/role-checks`, { date: days[i], checks }, T);
+  }
+  let pv = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.settlementPreview;
+  const it = (sid) => pv.items.find((x) => x.studentId === sid);
+  ok(it(st[3].id).status === 'full' && it(st[3].id).ratePercent === 80 && it(st[3].id).net === 100, '수행률 80% → 전액', JSON.stringify(it(st[3].id)));
+  ok(it(st[4].id).status === 'half' && it(st[4].id).net === 50, '수행률 60% → 절반', JSON.stringify(it(st[4].id)));
+  ok(it(st[5].id).status === 'none' && it(st[5].id).net === 0, '수행률 20% → 이번 주 미지급');
+  ok(it(st[6].id).status === 'allabsent' && it(st[6].id).net === 0 && it(st[6].id).absentCount === 5, '한 주 내내 결석 → 미지급(미수행 아님)');
+  ok(it(st[7].id).status === 'nocheck' && it(st[7].id).net === 0 && pv.needCheckCount >= 1, '체크 기록 없음 → 지급 안 하고 알림');
+  const balPay = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.students.find((s) => s.id === st[3].id).balance;
+  r = await call('POST', `/api/teacher/classrooms/${cid}/settle-salaries`, { periodKey: 'T-W2' }, T);
+  dq = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j;
+  ok(
+    r.s === 200 && dq.students.find((s) => s.id === st[3].id).balance === balPay + 100 && dq.transactions.some((t) => t.studentId === st[3].id && t.type === 'salary' && t.reason.includes('수행률 80%')),
+    '주급 입금 + 통장에 수행률 기록',
+    r.s
+  );
+  await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { payRule: 'ratio' }, T);
+  const days2 = ['2026-01-12', '2026-01-13', '2026-01-14', '2026-01-15', '2026-01-16'];
+  for (let i = 0; i < days2.length; i++) {
+    await call('POST', `/api/teacher/classrooms/${cid}/role-checks`, { date: days2[i], checks: [{ studentId: st[4].id, status: statusOf['dddmm'[i]] }] }, T);
+  }
+  pv = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j.settlementPreview;
+  ok(it(st[4].id).payPercent === 60 && it(st[4].id).net === 60 && pv.rules.includes('수행률만큼'), '비례 지급: 수행률 60% → 60%');
+  r = await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { payRule: 'tier', fullPayRate: 60, halfPayRate: 90 }, T);
+  dq = (await call('GET', `/api/teacher/classrooms/${cid}/dashboard`, null, T)).j;
+  ok(dq.payroll.fullPayRate === 60 && dq.payroll.halfPayRate === 59, '절반 기준은 전액 기준보다 낮게 맞춰짐', JSON.stringify(dq.payroll));
+  await call('PATCH', `/api/teacher/classrooms/${cid}/settings`, { fullPayRate: 80, halfPayRate: 50 }, T);
+  r = await call('GET', `/api/teacher/classrooms/${cid}/audit?kind=action`, null, T);
+  ok(r.j.rows.some((x) => x.summary.includes('급여 지급 방식')), '감사 로그: 주급 기준 변경 기록');
+
   // --- v1.5: 선생님이 학생 비밀번호 초기화 (1명 / 반 전체) ---
   r = await call('POST', `/api/teacher/students/${st[0].id}/reset-pin`, { pin: '4321' }, O);
   ok(r.s === 404, '다른 선생님은 우리 반 비밀번호 초기화 불가', r.s);

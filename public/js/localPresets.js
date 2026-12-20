@@ -242,12 +242,14 @@ export function resolveRoleWork(role) {
 
 export const TITLE_PROPOSAL_ICONS = ['🌟', '🌈', '🔥', '🍀', '🦄', '🐉', '🎨', '🎵', '⚽', '📚', '🧠', '💎', '🚀', '🌸', '🛡️', '👑'];
 
+// SEL 5대 역량(CASEL)과 이어져요: 자기인식 · 자기관리 · 사회적 인식(공감·배려) · 관계 기술(협력) · 책임 있는 의사결정(책임감) + 도전(성장 마음가짐)
 export const SEL_TAGS = [
-  { id: 'self', label: '자기관리', color: '#B8E0D2', emoji: '🌱' },
-  { id: 'empathy', label: '공감·배려', color: '#FFD6E0', emoji: '💗' },
-  { id: 'collab', label: '협력', color: '#BFD7EA', emoji: '🤝' },
-  { id: 'challenge', label: '도전', color: '#FFE599', emoji: '🚀' },
-  { id: 'responsibility', label: '책임감', color: '#DEC7F2', emoji: '🛡️' },
+  { id: 'aware', label: '자기인식', color: '#FBE3C8', emoji: '🔎', casel: '자기인식' },
+  { id: 'self', label: '자기관리', color: '#B8E0D2', emoji: '🌱', casel: '자기관리' },
+  { id: 'empathy', label: '공감·배려', color: '#FFD6E0', emoji: '💗', casel: '사회적 인식' },
+  { id: 'collab', label: '협력', color: '#BFD7EA', emoji: '🤝', casel: '관계 기술' },
+  { id: 'responsibility', label: '책임감', color: '#DEC7F2', emoji: '🛡️', casel: '책임 있는 의사결정' },
+  { id: 'challenge', label: '도전', color: '#FFE599', emoji: '🚀', casel: '성장 마음가짐' },
 ];
 
 export const EMPATHY_STICKERS = ['💛', '🤗', '👍', '🌟', '🍀', '👏'];

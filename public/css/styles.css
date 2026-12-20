@@ -1308,3 +1308,113 @@ button.quest-row {
   width: 100%;
 }
 button.quest-row:not([disabled]):hover { filter: brightness(0.97); }
+
+/* ---------- v1.6 빠른 상벌금 패널 (선생님) ---------- */
+.qs-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 6px;
+  max-height: 168px;
+  overflow-y: auto;
+  padding: 8px;
+  border: 1px solid #eee3d6;
+  border-radius: 14px;
+  background: #fffdf9;
+}
+.qs-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font-size: 0.86rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.qs-item input { width: 16px; height: 16px; accent-color: var(--mint-dark); flex: none; }
+.qs-item:hover { background: var(--mint-soft); }
+.qs-item.is-on { background: var(--mint-soft); border-color: #bfe8d6; }
+.qp-groups { display: flex; flex-direction: column; gap: 8px; max-height: 300px; overflow-y: auto; padding-right: 4px; }
+.qp-group-title { font-size: 0.8rem; font-weight: 800; color: var(--text-muted); margin-bottom: 4px; }
+.qp-group-title span { font-weight: 600; color: #a7998a; margin-left: 4px; }
+.qp-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.qp-chip {
+  border: none;
+  border-radius: 10px;
+  padding: 6px 10px;
+  background: #3f9f7b;
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.8rem;
+  cursor: pointer;
+  font-family: inherit;
+  line-height: 1.25;
+  text-align: left;
+  transition: transform 0.08s ease, box-shadow 0.12s ease;
+}
+.qp-chip:hover { transform: translateY(-1px); box-shadow: 0 3px 8px rgba(63, 159, 123, 0.3); }
+.qp-chip-amt { opacity: 0.85; font-weight: 700; }
+.qp-chip-minus { background: #d9445f; }
+.qp-chip-minus:hover { box-shadow: 0 3px 8px rgba(217, 68, 95, 0.3); }
+.qp-chip.is-on { outline: 3px solid #ffd76a; outline-offset: 1px; }
+.qp-form { border-top: 1px dashed #eee3d6; padding-top: 12px; }
+.qp-apply { width: 100%; min-height: 46px; font-size: 1rem; }
+.qp-apply-minus { background: #d9445f !important; border-color: #d9445f !important; }
+@keyframes qpFlash { 0%, 100% { box-shadow: none; } 50% { box-shadow: 0 0 0 5px rgba(255, 215, 106, 0.8); } }
+.qp-flash { animation: qpFlash 0.6s ease 2; }
+.ledger-table td, .ledger-table th { padding: 8px 6px; vertical-align: middle; }
+.qp-edit-head, .qp-edit-row {
+  display: grid;
+  grid-template-columns: 130px 1fr 74px 64px 40px;
+  gap: 6px;
+  align-items: center;
+}
+.qp-edit-head { padding: 0 2px 4px; font-weight: 800; }
+.qp-edit-list { display: flex; flex-direction: column; gap: 6px; max-height: 52vh; overflow-y: auto; }
+.qp-edit-row .input, .qp-edit-row .select { min-height: 36px; padding: 4px 8px; }
+
+/* ---------- v1.6 학생·1인1역 한 화면 ---------- */
+.split-2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+.roster-table td { padding: 8px 6px; vertical-align: middle; }
+.roster-meta { font-size: 0.74rem; color: #9a8b7b; font-weight: 700; }
+.icon-btn { min-height: 32px; padding: 2px 8px; font-size: 0.95rem; }
+.payday-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+@media (max-width: 1000px) {
+  .split-2 { grid-template-columns: 1fr; }
+}
+.qp-fields { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 8px; }
+.qp-field { display: flex; flex-direction: column; gap: 3px; font-size: 0.74rem; font-weight: 800; color: #8a7b6b; }
+.qp-field .input, .qp-field .select { min-height: 40px; padding: 4px 10px; font-size: 0.95rem; font-weight: 700; color: var(--text); }
+.qp-field-wide { grid-column: 1 / -1; }
+.ledger-head, .ledger-row {
+  display: grid;
+  grid-template-columns: 74px 78px minmax(0, 1fr) 56px 52px;
+  gap: 6px;
+  align-items: center;
+}
+.ledger-head { padding: 0 8px 6px; font-weight: 800; color: #a7998a; }
+.ledger-list { display: flex; flex-direction: column; gap: 4px; max-height: 620px; overflow-y: auto; }
+.ledger-row { padding: 7px 8px; border-radius: 12px; border: 1px solid #f1e8dc; background: #fffdf9; font-size: 0.86rem; }
+.ledger-row:hover { background: #fff8ee; }
+.ledger-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ledger-reason { font-size: 0.8rem; line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ledger-reason .pill { font-size: 0.68rem; padding: 1px 6px; }
+.ledger-undo { min-height: 28px; padding: 2px 8px; font-size: 0.76rem; }
+.roster-head, .roster-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 54px 112px;
+  gap: 8px;
+  align-items: center;
+}
+.roster-head { padding: 0 8px 6px; font-weight: 800; color: #a7998a; }
+.roster-list { display: flex; flex-direction: column; gap: 5px; }
+.roster-row { padding: 6px 8px; border-radius: 14px; border: 1px solid #f1e8dc; background: #fffdf9; }
+.roster-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.92rem; }
+.roster-role { min-height: 34px !important; padding: 2px 6px !important; font-size: 0.84rem; width: 100%; }
+.icon-btn { min-height: 32px; min-width: 34px; padding: 2px 6px; font-size: 0.95rem; }
+.roster-row .roster-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.roster-head, .roster-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 46px 112px; }

@@ -30,6 +30,8 @@ const cf = require('./public/js/classFeatures.js');
 const rw = require('./public/js/roleWork.js');
 const asg = require('./public/js/assignments.js');
 const audit = require('./public/js/auditLog.js');
+const pay = require('./public/js/payroll.js');
+const qp = require('./public/js/quickPresets.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -304,51 +306,9 @@ function computeEmotionDistribution(classroomId, days = 14) {
   return { totalEntries: diaries.length, counts, days };
 }
 
+// 주급 규칙은 public/js/payroll.js 한 곳에 있어요 (브라우저 단독 방식과 같이 씀)
 function computeSettlementPreview(classroom, periodKey) {
-  const weekKey = periodKey || currentWeekKey();
-  const activeStudents = store.db.students
-    .filter((s) => s.classroomId === classroom.id && s.status === 'active')
-    .sort((a, b) => a.number - b.number);
-  const alreadySettled = store.db.settlements.some(
-    (st) => st.classroomId === classroom.id && st.periodKey === weekKey
-  );
-  // Count unsettled role checks in this period (or recent 7 days if none tagged)
-  const items = activeStudents.map((s) => {
-    const role = store.db.roles.find((r) => r.id === s.roleId);
-    const checks = store.db.roleChecks.filter(
-      (c) => c.classroomId === classroom.id && c.studentId === s.id && !c.settledPeriodKey
-    );
-    const done = checks.filter((c) => c.status === 'done').length;
-    const missed = checks.filter((c) => c.status === 'missed').length;
-    const effectiveTotal = done + missed;
-    const rate = effectiveTotal > 0 ? done / effectiveTotal : 1; // 체크 기록 없으면 기본 100% 기준
-    const gross = role ? Math.round(role.salary * rate) : 0;
-    const taxRate = classroom.enableTax ? Number(classroom.taxRate || 0) : 0;
-    const tax = gross > 0 ? Math.round((gross * taxRate) / 100) : 0;
-    const net = Math.max(0, gross - tax);
-    return {
-      studentId: s.id,
-      number: s.number,
-      name: s.name,
-      roleTitle: role ? role.title : '역할 미배정',
-      baseSalary: role ? role.salary : 0,
-      doneCount: done,
-      missedCount: missed,
-      ratePercent: Math.round(rate * 100),
-      gross,
-      tax,
-      net,
-    };
-  });
-  return {
-    periodKey: weekKey,
-    alreadySettled,
-    taxRate: classroom.enableTax ? Number(classroom.taxRate || 0) : 0,
-    totalGross: items.reduce((a, b) => a + b.gross, 0),
-    totalTax: items.reduce((a, b) => a + b.tax, 0),
-    totalNet: items.reduce((a, b) => a + b.net, 0),
-    items,
-  };
+  return pay.computeSettlementPreview(store.db, classroom, periodKey || currentWeekKey(), todayLocal());
 }
 
 function getLocalLanIp() {
@@ -633,8 +593,9 @@ async function handleApi(req, res, urlObj) {
       classCode,
       gradeBand,
       currencyName: '위드',
-      payCycle: body.payCycle === 'monthly' ? 'monthly' : 'weekly',
-      payDayLabel: String(body.payDayLabel || '금요일'),
+      payCycle: 'weekly',
+      payDay: pay.PAYROLL_DEFAULTS.payDay,
+      payDayLabel: pay.WEEKDAY_LABELS[pay.PAYROLL_DEFAULTS.payDay],
       taxRate: body.taxRate !== undefined ? Math.max(0, Math.min(50, Number(body.taxRate))) : preset.defaultTaxRate,
       enableTax: body.enableTax !== undefined ? Boolean(body.enableTax) : preset.enableTaxByDefault,
       enableBank: body.enableBank !== undefined ? Boolean(body.enableBank) : preset.enableBankByDefault,
@@ -724,6 +685,8 @@ async function handleApi(req, res, urlObj) {
       ).slice(0, 40),
       roleWork: { ...rw.roleWorkSettings(classroom), ...asg.paymasterSettings(classroom) },
       assignments: asg.teacherAssignmentsView(store.db, classroom),
+      quickPresets: qp.quickPresetsOf(classroom),
+      payroll: pay.payrollSettings(classroom),
       shopItems,
       purchases,
       transactions,
@@ -770,8 +733,7 @@ async function handleApi(req, res, urlObj) {
     const body = await readBody(req);
     if (body.className !== undefined) classroom.className = String(body.className).trim() || classroom.className;
     if (['low', 'mid', 'high'].includes(body.gradeBand)) classroom.gradeBand = body.gradeBand;
-    if (body.payCycle === 'weekly' || body.payCycle === 'monthly') classroom.payCycle = body.payCycle;
-    if (body.payDayLabel !== undefined) classroom.payDayLabel = String(body.payDayLabel).trim();
+    pay.applyPayrollSettings(classroom, body);
     if (body.taxRate !== undefined) classroom.taxRate = Math.max(0, Math.min(50, Number(body.taxRate) || 0));
     if (body.enableTax !== undefined) classroom.enableTax = Boolean(body.enableTax);
     if (body.enableBank !== undefined) classroom.enableBank = Boolean(body.enableBank);
@@ -1025,13 +987,12 @@ async function handleApi(req, res, urlObj) {
     let totalTax = 0;
     for (const item of preview.items) {
       if (item.net > 0) {
-        const taxNote = item.tax > 0 ? ` (세금 ${item.tax} 위드 공제)` : '';
         store.addTransaction(
           classroom.id,
           item.studentId,
           'salary',
           item.net,
-          `${periodKey} ${item.roleTitle} 급여 (${item.ratePercent}%)${taxNote}`,
+          pay.salaryReason(periodKey, item),
           auth.teacher.id,
           periodKey
         );
@@ -1063,6 +1024,22 @@ async function handleApi(req, res, urlObj) {
   }
 
   // --- Manual Reward / Fine / XP + SEL Tag & Reversal ---
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/quick-presets$/);
+  if (method === 'PUT' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const body = await readBody(req);
+    try {
+      const presets = qp.applyQuickPresets(classroom, body, genId);
+      store.save();
+      return sendJson(res, 200, { ok: true, presets });
+    } catch (err) {
+      return sendJson(res, err.status || 400, { error: err.message });
+    }
+  }
+
   match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/manual-reward$/);
   if (method === 'POST' && match) {
     const auth = requireTeacher(req, res);
@@ -1509,8 +1486,8 @@ async function handleApi(req, res, urlObj) {
         classCode: classroom.classCode,
         gradeBand: classroom.gradeBand,
         currencyName: classroom.currencyName,
-        payCycle: classroom.payCycle,
-        payDayLabel: classroom.payDayLabel,
+        payCycle: 'weekly',
+        payDayLabel: pay.payrollSettings(classroom).payDayLabel,
         enableTax: classroom.enableTax,
         taxRate: classroom.taxRate,
         enableBank: classroom.enableBank,
@@ -1858,7 +1835,9 @@ function serveStatic(req, res, pathname) {
     res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'no-cache' });
     return res.end(html);
   }
-  res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': 'public, max-age=300' });
+  // 화면 코드(js·css)는 업데이트 직후 옛 파일과 섞이지 않게 매번 새 버전인지 확인하고, 글꼴·그림만 잠시 저장해 둬요.
+  const cache = ext === '.js' || ext === '.mjs' || ext === '.css' ? 'no-cache' : 'public, max-age=300';
+  res.writeHead(200, { 'Content-Type': mime, 'Cache-Control': cache });
   fs.createReadStream(filePath).pipe(res);
 }
 

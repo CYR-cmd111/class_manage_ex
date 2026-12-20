@@ -12,11 +12,11 @@ import {
   renderReportBadge,
   reportFor,
   renderTitleProposalsCard,
-  renderQuickGiveCard,
   renderRoleWorkSettings,
   readRoleWorkSettings,
   bindTeacherRoleWork,
 } from './teacherRoleWork.js';
+import { renderQuickRewardPanel, renderLedgerCard, bindQuickRewardPanel } from './teacherQuick.js';
 
 let tState = {
   teacher: null,
@@ -25,13 +25,12 @@ let tState = {
   activeClassroomId: null,
   dashboard: null,
   tab: 'home', // home | students | economy | tasks | diaries | fame | settings
-  econSub: 'roles', // roles | settle | reward | shop | audit
+  econSub: 'settle', // settle | reward | shop | audit  (1인1역 체크는 '학생·1인1역' 탭으로 옮김)
   shopSection: 'title', // title | coupon | snack | avatar
   diaryFilterDate: '',
   diaryFilterStudent: '',
   checkDraft: {}, // studentId -> 'done'|'missed'|'absent'
   checkDate: '',
-  selectedRewardStudents: new Set(),
   lanIp: null,
   port: 3000,
 };
@@ -300,10 +299,10 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
           🏠 대시보드 ${alertCount ? `<span class="tab-dot">${alertCount}</span>` : ''}
         </button>
         <button class="tab-btn ${tState.tab === 'students' ? 'active' : ''}" data-tab="students">
-          👧 학생 관리 (${dash.summary.activeCount})
+          👧 학생·1인1역 (${dash.summary.activeCount})
         </button>
         <button class="tab-btn ${tState.tab === 'economy' ? 'active' : ''}" data-tab="economy">
-          💰 경제·1인1역 ${pendingCount ? `<span class="tab-dot">${pendingCount}</span>` : ''}
+          💰 경제 ${pendingCount ? `<span class="tab-dot">${pendingCount}</span>` : ''}
         </button>
         <button class="tab-btn ${tState.tab === 'tasks' ? 'active' : ''}" data-tab="tasks">
           📚 과제 ${pendingTaskCount(dash) ? `<span class="tab-dot">${pendingTaskCount(dash)}</span>` : ''}
@@ -388,7 +387,12 @@ function renderHomeTab(dash, preset, joinUrl) {
       </div>
     </div>
 
-    ${renderQuickGiveCard(dash)}
+    ${renderPaydayBanner(dash)}
+
+    <div class="grid grid-2 mb-3" style="align-items:start;">
+      ${renderQuickRewardPanel(dash, tState.presets.selTags || [])}
+      ${renderLedgerCard(dash, preset, 10)}
+    </div>
 
     <div class="grid grid-2">
       <div class="card card-alert">
@@ -455,8 +459,8 @@ function renderStudentsTab(dash, preset) {
   return `
     <div class="flex-between mb-3">
       <div>
-        <h2 style="margin:0;">학생 명부 관리</h2>
-        <p class="small text-muted" style="margin:4px 0 0;">비밀번호는 전 학년 <b>4자리 숫자</b>로 통일되어 있으며, 분실 시 언제든 초기화할 수 있어요.</p>
+        <h2 style="margin:0;">학생 · ${esc(preset.terms.role)}</h2>
+        <p class="small text-muted" style="margin:4px 0 0;">왼쪽에서 학생을 관리하고 역할을 배정하면, 오른쪽에서 바로 오늘 수행을 체크해요. 비밀번호는 <b>4자리 숫자</b>예요.</p>
       </div>
       <div class="flex-wrap">
         <button class="btn btn-sky btn-sm" id="print-all-reports-btn" title="감정일기 내용은 빼고 성장·경제 습관만 담아요">📄 학부모 리포트 (전체)</button>
@@ -466,61 +470,49 @@ function renderStudentsTab(dash, preset) {
       </div>
     </div>
 
-    <div class="card">
-      <div class="table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th>학생</th>
-              <th>${esc(preset.terms.role)}</th>
-              <th>Lv / XP</th>
-              <th>보유 위드</th>
-              <th>저축</th>
-              <th>일기 연속</th>
-              ${dash.advanced?.enableCredit ? '<th>신용</th>' : ''}
-              <th>관리</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${dash.students
-              .map(
-                (s) => `
-              <tr style="${s.status === 'inactive' ? 'opacity:0.55;' : ''}">
-                <td>
-                  <div class="flex">
-                    ${renderAvatarSvg(s.avatar, 42)}
-                    <div>
-                      <div class="font-bold">${s.number}번 ${esc(s.name)} ${s.status === 'inactive' ? '<span class="pill">비활성</span>' : ''}</div>
-                      <div class="small text-soft">${esc(s.selectedTitleLabel)}</div>
-                    </div>
-                  </div>
-                </td>
-                <td>
-                  <select class="select" style="min-height:36px;padding:4px 8px;min-width:140px;" data-assign-role="${esc(s.id)}">
-                    <option value="">미배정</option>
-                    ${dash.roles.map((r) => `<option value="${esc(r.id)}" ${s.roleId === r.id ? 'selected' : ''}>${esc(r.icon)} ${esc(r.title)}</option>`).join('')}
-                  </select>
-                </td>
-                <td><span class="pill pill-mint">Lv.${s.level}</span> <span class="small text-muted">${formatNum(s.xp)} XP</span></td>
-                <td class="font-bold">${formatNum(s.balance)} 위드</td>
-                <td class="text-muted">${formatNum(s.savingsBalance)} 위드</td>
-                <td>🔥 ${s.streakCount}일</td>
-                ${dash.advanced?.enableCredit ? `<td>${renderCreditPill(dash.credits?.[s.id])}</td>` : ''}
-                <td>
-                  <div class="flex-wrap" style="gap:6px;">
-                    <button class="btn btn-ghost btn-sm" data-report-stu="${esc(s.id)}" data-stu-name="${esc(s.name)}">📄 리포트</button>
-                    <button class="btn btn-ghost btn-sm" data-reset-pin="${esc(s.id)}" data-stu-name="${esc(s.name)}" data-stu-num="${s.number}" title="비밀번호를 잊었을 때 새 번호로 바꿔요">🔑 비번 초기화</button>
-                    <button class="btn btn-ghost btn-sm" data-toggle-status="${esc(s.id)}" data-cur-status="${s.status}">
-                      ${s.status === 'active' ? '전출/숨김' : '복구'}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            `
-              )
-              .join('')}
-          </tbody>
-        </table>
+    <div class="split-2">
+      <div class="card">
+        <div class="flex-between mb-2">
+          <h3 style="margin:0;">👧 학생 명부</h3>
+          <span class="small text-muted">${dash.summary.activeCount}명 · 역할은 여기서 바로 바꿔요</span>
+        </div>
+        <div class="roster-head small"><span>학생</span><span>${esc(preset.terms.role)}</span><span>Lv · 위드</span><span>관리</span></div>
+        <div class="roster-list">
+          ${dash.students
+            .map(
+              (s) => `
+            <div class="roster-row" style="${s.status === 'inactive' ? 'opacity:0.55;' : ''}">
+              <div class="flex" style="gap:8px;min-width:0;">
+                ${renderAvatarSvg(s.avatar, 34)}
+                <div style="min-width:0;">
+                  <div class="font-bold roster-name">${s.number}번 ${esc(s.name)} ${s.status === 'inactive' ? '<span class="pill">비활성</span>' : ''}</div>
+                  <div class="roster-meta">${esc(s.selectedTitleLabel || '')}${s.selectedTitleLabel ? ' · ' : ''}🔥${s.streakCount}일${dash.advanced?.enableCredit ? ` · ${renderCreditPill(dash.credits?.[s.id])}` : ''}</div>
+                </div>
+              </div>
+              <select class="select roster-role" data-assign-role="${esc(s.id)}" title="역할 배정">
+                <option value="">미배정</option>
+                ${dash.roles.map((r) => `<option value="${esc(r.id)}" ${s.roleId === r.id ? 'selected' : ''}>${esc(r.icon)} ${esc(r.title)}</option>`).join('')}
+              </select>
+              <div title="저축 ${formatNum(s.savingsBalance)} 위드">
+                <span class="pill pill-mint" style="font-size:0.72rem;padding:1px 7px;">Lv.${s.level}</span>
+                <div class="small font-bold">${formatNum(s.balance)}</div>
+              </div>
+              <div class="flex" style="gap:3px;flex-wrap:nowrap;">
+                <button class="btn btn-ghost btn-sm icon-btn" data-report-stu="${esc(s.id)}" data-stu-name="${esc(s.name)}" title="학부모 리포트">📄</button>
+                <button class="btn btn-ghost btn-sm icon-btn" data-reset-pin="${esc(s.id)}" data-stu-name="${esc(s.name)}" data-stu-num="${s.number}" title="비밀번호 초기화">🔑</button>
+                <button class="btn btn-ghost btn-sm icon-btn" data-toggle-status="${esc(s.id)}" data-cur-status="${s.status}" title="${s.status === 'active' ? '전출/숨김' : '복구'}">${s.status === 'active' ? '🙈' : '↩️'}</button>
+              </div>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+        <p class="small text-muted" style="margin:8px 0 0;">📄 리포트 · 🔑 비밀번호 초기화 · 🙈 전출/숨김</p>
+      </div>
+
+      <div class="stack">
+        ${renderRoleCheckCard(dash)}
+        ${renderRoleListCard(dash, preset)}
       </div>
     </div>
   `;
@@ -529,16 +521,14 @@ function renderStudentsTab(dash, preset) {
 function renderEconomyTab(dash, preset) {
   const shopWaiting = dash.summary.pendingPurchases + (dash.summary.pendingTitleProposals || 0);
   const subs = [
-    { id: 'roles', label: '🧹 1인 1역 & 체크' },
-    { id: 'settle', label: '💸 급여 정산' },
-    { id: 'reward', label: '🎁 수시 위드·XP / 통장로그' },
+    { id: 'settle', label: '💸 주급 정산' },
+    { id: 'reward', label: '⚡ 상벌금 · 통장로그' },
     { id: 'shop', label: `🛍️ 가게 & 은행 ${shopWaiting ? `(${shopWaiting})` : ''}` },
     { id: 'audit', label: '📜 감사 로그' },
   ];
-  if (!subs.some((x) => x.id === tState.econSub)) tState.econSub = 'roles';
+  if (!subs.some((x) => x.id === tState.econSub)) tState.econSub = 'settle';
   let subHtml = '';
-  if (tState.econSub === 'roles') subHtml = renderEconRoles(dash, preset);
-  else if (tState.econSub === 'settle') subHtml = renderEconSettle(dash);
+  if (tState.econSub === 'settle') subHtml = renderEconSettle(dash);
   else if (tState.econSub === 'reward') subHtml = renderEconReward(dash, preset);
   else if (tState.econSub === 'shop') subHtml = renderEconShop(dash, preset);
   else if (tState.econSub === 'audit') subHtml = renderAuditPanelShell();
@@ -555,17 +545,14 @@ function renderEconomyTab(dash, preset) {
   `;
 }
 
-function renderEconRoles(dash, preset) {
+function renderRoleCheckCard(dash) {
   const activeStudents = dash.students.filter((s) => s.status === 'active');
   return `
-    <div class="grid grid-2">
-      ${renderRoleListCard(dash, preset)}
-
       <div class="card card-mint">
         <div class="flex-between mb-2">
           <div>
             <h3 style="margin:0;">오늘 역할 수행 체크</h3>
-            <p class="small text-muted" style="margin:2px 0 0;">완료 체크 시 XP 자동 지급 (중복 방지 · 결석은 예외 처리) · 📝 = 학생이 스스로 업무 보고</p>
+            <p class="small text-muted" style="margin:2px 0 0;">완료하면 XP 바로 지급 · 이 체크가 <b>주급 수행률</b>이 돼요 (결석은 빼고 계산) · 📝 = 학생이 업무 보고</p>
           </div>
           <input type="date" class="input" style="width:auto;min-height:38px;padding:4px 10px;" id="check-date-input" value="${esc(tState.checkDate || dash.today)}" />
         </div>
@@ -598,37 +585,73 @@ function renderEconRoles(dash, preset) {
           <button class="btn btn-mint" id="save-role-checks-btn">✅ 일일 체크 저장 & XP 지급</button>
         </div>
       </div>
+  `;
+}
+
+const PAY_STATUS_PILL = {
+  full: 'pill-mint',
+  partial: 'pill-butter',
+  half: 'pill-butter',
+  none: 'pill-rose',
+  nocheck: 'pill-peach',
+  allabsent: 'pill-sky',
+  norole: '',
+};
+
+function renderPaydayBanner(dash) {
+  const pv = dash.settlementPreview;
+  const pd = pv?.payday;
+  if (!pd || pv.alreadySettled) return '';
+  if (!pd.isToday && pd.daysLeft > 1) return '';
+  return `
+    <div class="card card-economy mb-3 payday-banner">
+      <div>
+        <div class="font-bold">💸 ${pd.isToday ? '오늘은 주급날이에요!' : `내일(${esc(pd.label)})은 주급날이에요`}</div>
+        <div class="small text-muted">${esc(pv.periodKey)} · 지급 예정 ${formatNum(pv.totalNet)} 위드${pv.needCheckCount ? ` · <b style="color:#c6455d;">체크 기록이 없는 학생 ${pv.needCheckCount}명</b>` : ''}</div>
+      </div>
+      <button class="btn btn-butter btn-sm" id="payday-go-btn">주급 정산하러 가기 →</button>
     </div>
   `;
 }
 
 function renderEconSettle(dash) {
   const pv = dash.settlementPreview;
+  const pd = pv.payday;
+  const s = pv.settings || {};
   return `
     <div class="card card-economy">
       <div class="flex-between mb-2">
         <div>
-          <h3 style="margin:0;">💸 급여(위드) 일괄 정산 — ${esc(pv.periodKey)}</h3>
+          <h3 style="margin:0;">💸 주급 정산 — ${esc(pv.periodKey)}</h3>
           <p class="small text-muted" style="margin:4px 0 0;">
-            세율: <b>${pv.taxRate}%</b> · 총 지급 실수령: <b>${formatNum(pv.totalNet)} 위드</b> · 공동기금 적립(세금): <b>${formatNum(pv.totalTax)} 위드</b>
+            급여일: <b>매주 ${esc(s.payDayLabel || '금요일')}</b>${pd ? ` (다음: ${esc(pd.date)}${pd.isToday ? ' · 오늘!' : ` · ${pd.daysLeft}일 남음`})` : ''}
+            · 세율 <b>${pv.taxRate}%</b> · 실수령 합계 <b>${formatNum(pv.totalNet)} 위드</b> · 공동기금(세금) <b>${formatNum(pv.totalTax)} 위드</b>
           </p>
+          <p class="small" style="margin:4px 0 0;">📏 지급 기준: ${esc(pv.rules)} <span class="text-muted">(학급 설정에서 바꿔요)</span></p>
         </div>
         ${
           pv.alreadySettled
-            ? `<span class="pill pill-mint">이번 기간 정산 완료 ✅</span>`
-            : `<button class="btn btn-primary" id="run-settle-btn">✨ 일괄 급여 입금하기</button>`
+            ? `<span class="pill pill-mint">이번 주 정산 완료 ✅</span>`
+            : `<button class="btn btn-primary" id="run-settle-btn">✨ 이번 주 주급 입금하기</button>`
         }
       </div>
+      ${
+        pv.needCheckCount && !pv.alreadySettled
+          ? `<div class="card-soft mb-2 small" style="border:1px solid #f7c7d4;">⚠️ 이번 주 <b>수행 체크 기록이 없는 학생이 ${pv.needCheckCount}명</b> 있어요. 이 학생들은 지급되지 않아요. '학생·1인1역' 탭에서 체크를 먼저 저장해 주세요.</div>`
+          : ''
+      }
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
               <th>학생</th>
               <th>역할</th>
-              <th>수행률 (완료/미수행)</th>
+              <th>완료 / 미수행 / 결석</th>
+              <th>수행률</th>
+              <th>지급</th>
               <th>기본 급여</th>
               <th>세금</th>
-              <th>실수령 위드</th>
+              <th>실수령</th>
             </tr>
           </thead>
           <tbody>
@@ -638,8 +661,10 @@ function renderEconSettle(dash) {
               <tr>
                 <td class="font-bold">${i.number}번 ${esc(i.name)}</td>
                 <td>${esc(i.roleTitle)}</td>
-                <td>${i.ratePercent}% <span class="small text-muted">(${i.doneCount}/${i.doneCount + i.missedCount})</span></td>
-                <td>${formatNum(i.gross)}</td>
+                <td class="small">${i.doneCount} / ${i.missedCount} / ${i.absentCount}</td>
+                <td>${i.doneCount + i.missedCount ? `${i.ratePercent}%` : '-'}</td>
+                <td><span class="pill ${PAY_STATUS_PILL[i.status] || ''}" style="font-size:0.74rem;">${esc(i.note)}</span></td>
+                <td>${formatNum(i.baseSalary)}</td>
                 <td class="text-muted">-${formatNum(i.tax)}</td>
                 <td class="font-bold" style="color:var(--mint-dark);">+${formatNum(i.net)} 위드</td>
               </tr>
@@ -662,84 +687,10 @@ function renderEconSettle(dash) {
 }
 
 function renderEconReward(dash, preset) {
-  const activeStudents = dash.students.filter((s) => s.status === 'active');
-  const selTags = tState.presets.selTags || [];
   return `
-    <div class="grid grid-2">
-      <div class="card">
-        <h3 style="margin:0 0 10px;">🎁 수시 위드 입출금 & 칭찬 XP</h3>
-        <form id="manual-reward-form" class="stack">
-          <div class="field">
-            <div class="flex-between">
-              <label>학생 선택 (${tState.selectedRewardStudents.size}명)</label>
-              <button type="button" class="btn btn-ghost btn-sm" id="select-all-reward-btn">전체 선택/해제</button>
-            </div>
-            <div class="flex-wrap" style="gap:6px;">
-              ${activeStudents
-                .map(
-                  (s) => `
-                <button type="button" class="btn btn-sm ${tState.selectedRewardStudents.has(s.id) ? 'btn-butter' : 'btn-ghost'}" data-toggle-reward-stu="${esc(s.id)}">
-                  ${s.number}. ${esc(s.name)}
-                </button>
-              `
-                )
-                .join('')}
-            </div>
-          </div>
-          <div class="grid grid-2">
-            <div class="field">
-              <label for="rw-money">위드 (+/- 입력, 예: 30, -10)</label>
-              <input id="rw-money" type="number" class="input" value="20" />
-            </div>
-            <div class="field">
-              <label for="rw-xp">칭찬 XP (+만 입력, 차감 불가)</label>
-              <input id="rw-xp" type="number" min="0" class="input" value="10" />
-            </div>
-          </div>
-          <div class="field">
-            <label for="rw-sel">사회정서학습(SEL) 역량 태그</label>
-            <select id="rw-sel" class="select">
-              ${selTags.map((t) => `<option value="${t.id}">${t.emoji} ${esc(t.label)}</option>`).join('')}
-            </select>
-          </div>
-          <div class="field">
-            <label for="rw-reason">사유</label>
-            <input id="rw-reason" class="input" placeholder="예: 친구를 먼저 배려해 주었어요!" required />
-          </div>
-          <button type="submit" class="btn btn-primary">적용하기</button>
-        </form>
-      </div>
-
-      <div class="card">
-        <h3 style="margin:0 0 10px;">📒 최근 위드 거래 내역</h3>
-        <div class="stack" style="max-height:430px;overflow-y:auto;">
-          ${dash.transactions
-            .slice(0, 30)
-            .map((tx) => {
-              const stu = dash.students.find((s) => s.id === tx.studentId);
-              const badge = txTypeLabel(tx.type, preset.terms);
-              const canReverse = !tx.reversedById && tx.type !== 'reversal';
-              return `
-              <div class="list-row">
-                <div>
-                  <div class="flex" style="gap:6px;">
-                    <span class="pill ${badge.cls}">${esc(badge.label)}</span>
-                    <span class="font-bold">${stu ? `${stu.number}번 ${esc(stu.name)}` : '학생'}</span>
-                  </div>
-                  <div class="small text-muted">${esc(tx.reason)} · ${formatDateTime(tx.createdAt)}</div>
-                </div>
-                <div class="flex" style="gap:8px;">
-                  <span class="font-bold" style="color:${tx.amount >= 0 ? 'var(--mint-dark)' : '#c6455d'};">
-                    ${tx.amount >= 0 ? '+' : ''}${formatNum(tx.amount)} 위드
-                  </span>
-                  ${canReverse ? `<button class="btn btn-ghost btn-sm" data-rev-tx="${esc(tx.id)}">취소</button>` : `<span class="small text-soft">${tx.reversedById ? '취소됨' : ''}</span>`}
-                </div>
-              </div>
-            `;
-            })
-            .join('')}
-        </div>
-      </div>
+    <div class="grid grid-2" style="align-items:start;">
+      ${renderQuickRewardPanel(dash, tState.presets.selTags || [])}
+      ${renderLedgerCard(dash, preset, 40)}
     </div>
   `;
 }
@@ -1154,6 +1105,7 @@ function renderDiariesTab(dash, preset) {
 
 function renderSettingsTab(dash, preset) {
   const cls = dash.classroom;
+  const pr = dash.payroll || { payDay: 5, payRule: 'tier', fullPayRate: 80, halfPayRate: 50 };
   return `
     <div class="grid grid-2">
       <div class="card">
@@ -1173,17 +1125,30 @@ function renderSettingsTab(dash, preset) {
           </div>
           <div class="grid grid-2">
             <div class="field">
-              <label>급여 주기 / 요일</label>
-              <select name="payCycle" class="select">
-                <option value="weekly" ${cls.payCycle === 'weekly' ? 'selected' : ''}>주급</option>
-                <option value="monthly" ${cls.payCycle === 'monthly' ? 'selected' : ''}>월급</option>
+              <label>주급 정산 요일 (매주)</label>
+              <select name="payDay" class="select">
+                ${['월요일', '화요일', '수요일', '목요일', '금요일'].map((d, i) => `<option value="${i + 1}" ${pr.payDay === i + 1 ? 'selected' : ''}>${d}</option>`).join('')}
               </select>
             </div>
             <div class="field">
-              <label>급여일 안내</label>
-              <input name="payDayLabel" class="input" value="${esc(cls.payDayLabel)}" />
+              <label>지급 방식</label>
+              <select name="payRule" class="select">
+                <option value="tier" ${pr.payRule === 'tier' ? 'selected' : ''}>단계 지급 (전액 / 절반 / 미지급) — 추천</option>
+                <option value="ratio" ${pr.payRule === 'ratio' ? 'selected' : ''}>비례 지급 (수행률만큼)</option>
+              </select>
             </div>
           </div>
+          <div class="grid grid-2">
+            <div class="field">
+              <label>전액 지급 기준 — 수행률 (%) 이상</label>
+              <input name="fullPayRate" type="number" min="50" max="100" class="input" value="${pr.fullPayRate}" />
+            </div>
+            <div class="field">
+              <label>절반 지급 기준 — 수행률 (%) 이상</label>
+              <input name="halfPayRate" type="number" min="0" max="99" class="input" value="${pr.halfPayRate}" />
+            </div>
+          </div>
+          <p class="small text-muted" style="margin:-4px 0 6px;">수행률 = 완료 ÷ (완료 + 미수행). 결석한 날은 빼고 계산해요. 단계 지급에서 절반 기준 아래면 그 주는 미지급이에요.</p>
           <div class="grid grid-2">
             <div class="field">
               <label>감정일기 XP 보상 (위드 보상 없음)</label>
@@ -1503,6 +1468,12 @@ function bindTabListeners(container, dash, preset, reload) {
   bindFameTab(container, dash, reload);
   bindTasksTab(container, dash, reload);
   bindAuditPanel(container, dash, reload);
+  bindQuickRewardPanel(container, dash, tState.presets.selTags || [], reload);
+  container.querySelector('#payday-go-btn')?.addEventListener('click', () => {
+    tState.tab = 'economy';
+    tState.econSub = 'settle';
+    reload();
+  });
 
   // Phase 3: 리포트 · 시즌 · 내보내기
   container.querySelector('#print-all-reports-btn')?.addEventListener('click', () => openReportModal(dash, null));
@@ -1708,46 +1679,6 @@ function bindTabListeners(container, dash, preset, reload) {
     }
   });
 
-  // Manual Reward
-  container.querySelector('#select-all-reward-btn')?.addEventListener('click', () => {
-    const active = dash.students.filter((s) => s.status === 'active');
-    if (tState.selectedRewardStudents.size === active.length) {
-      tState.selectedRewardStudents.clear();
-    } else {
-      active.forEach((s) => tState.selectedRewardStudents.add(s.id));
-    }
-    reload();
-  });
-  container.querySelectorAll('[data-toggle-reward-stu]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const sid = btn.getAttribute('data-toggle-reward-stu');
-      if (tState.selectedRewardStudents.has(sid)) tState.selectedRewardStudents.delete(sid);
-      else tState.selectedRewardStudents.add(sid);
-      btn.classList.toggle('btn-butter');
-      btn.classList.toggle('btn-ghost');
-    });
-  });
-  container.querySelector('#manual-reward-form')?.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      const res = await api(`/api/teacher/classrooms/${cls.id}/manual-reward`, {
-        method: 'POST',
-        body: {
-          studentIds: [...tState.selectedRewardStudents],
-          moneyAmount: Number(container.querySelector('#rw-money').value || 0),
-          xpAmount: Number(container.querySelector('#rw-xp').value || 0),
-          selTag: container.querySelector('#rw-sel').value,
-          reason: container.querySelector('#rw-reason').value.trim(),
-        },
-      });
-      const leveled = (res.results || []).filter((r) => r.leveledUp).length;
-      showToast(`${res.count}명에게 적용 완료!${leveled ? ` 🎉 ${leveled}명 레벨업!` : ''}`, 'mint', 3200);
-      tState.selectedRewardStudents.clear();
-      reload();
-    } catch (err) {
-      showToast(err.message, 'peach');
-    }
-  });
   container.querySelectorAll('[data-rev-tx]').forEach((btn) => {
     btn.addEventListener('click', async () => {
       try {
@@ -1886,8 +1817,10 @@ function bindTabListeners(container, dash, preset, reload) {
       body: {
         className: f.className.value.trim(),
         gradeBand: f.gradeBand.value,
-        payCycle: f.payCycle.value,
-        payDayLabel: f.payDayLabel.value.trim(),
+        payDay: Number(f.payDay.value),
+        payRule: f.payRule.value,
+        fullPayRate: Number(f.fullPayRate.value || 80),
+        halfPayRate: Number(f.halfPayRate.value || 50),
         diaryRewardXp: Number(f.diaryRewardXp.value || 10),
         taxRate: Number(f.taxRate.value || 0),
         enableTax: f.enableTax.checked,

@@ -43,8 +43,10 @@ export function actorFromSession(db, session) {
 const SETTING_LABELS = {
   className: '학급 이름',
   gradeBand: '학년군',
-  payCycle: '급여 주기',
   payDayLabel: '급여일',
+  payRule: '급여 지급 방식',
+  fullPayRate: '전액 지급 기준(%)',
+  halfPayRate: '절반 지급 기준(%)',
   taxRate: '세율',
   enableTax: '세금 사용',
   enableBank: '은행 사용',
@@ -69,6 +71,8 @@ function fmtVal(v) {
   if (v === true) return '켬';
   if (v === false) return '끔';
   if (v === undefined || v === null || v === '') return '(비어 있음)';
+  if (v === 'tier') return '단계 지급';
+  if (v === 'ratio') return '비례 지급';
   return String(v).slice(0, 30);
 }
 
@@ -92,6 +96,15 @@ const AUDIT_ROUTES = [
       if (changed.length > 6) parts.push(`외 ${changed.length - 6}개`);
       return { classroomId: c.id, category: 'settings', summary: `학급 설정 변경 — ${parts.join(', ')}` };
     },
+  },
+  {
+    method: 'PUT',
+    re: /^\/api\/teacher\/classrooms\/([^/]+)\/quick-presets$/,
+    describe: ({ m, body }) => ({
+      classroomId: m[1],
+      category: 'settings',
+      summary: body?.reset ? '빠른 상벌금 프리셋을 기본값으로 되돌림' : `빠른 상벌금 프리셋 수정 (${Array.isArray(body?.presets) ? body.presets.length : 0}개)`,
+    }),
   },
   {
     method: 'POST',
