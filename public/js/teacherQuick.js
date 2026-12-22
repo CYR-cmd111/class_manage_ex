@@ -276,7 +276,7 @@ function openPresetManager(dash, selTags, reload) {
     <h3 style="margin:0 0 6px;">⚙️ 빠른 상벌금 프리셋</h3>
     <p class="small text-muted" style="margin:0 0 10px;">
       SEL 역량 · 이름 · 위드(+ 보상 / − 차감) · 칭찬 XP 순서예요. 차감 프리셋은 XP가 0으로 저장되고 '🔁 약속 다시 지키기'에 모여요.
-      SEL 역량은 학부모 리포트의 '칭찬받은 강점'에도 쓰여요.
+      SEL 역량은 성장 리포트의 '칭찬받은 강점'에도 쓰여요.
     </p>
     <div class="qp-edit-head small text-muted"><span>SEL 역량</span><span>이름</span><span>위드</span><span>XP</span><span></span></div>
     <div class="qp-edit-list" id="qp-edit-list">${presets.map((p) => presetRow(p, selTags)).join('')}</div>

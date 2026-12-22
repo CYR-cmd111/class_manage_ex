@@ -1,6 +1,6 @@
 {
   "name": "with-village-classroom",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "위드 빌리지 - 금융경제·성장·감정 올인원 학급관리 프로그램 (무설치 Node.js 풀스택)",
   "main": "server.js",
   "scripts": {

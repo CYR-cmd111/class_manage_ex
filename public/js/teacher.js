@@ -24,8 +24,8 @@ let tState = {
   classrooms: [],
   activeClassroomId: null,
   dashboard: null,
-  tab: 'home', // home | students | economy | tasks | diaries | fame | settings
-  econSub: 'settle', // settle | reward | shop | audit  (1인1역 체크는 '학생·1인1역' 탭으로 옮김)
+  tab: 'home', // home | students | checks | economy | tasks | diaries | fame | settings
+  econSub: 'settle', // settle | reward | shop | audit  (1인1역 체크는 '수행 체크' 탭)
   shopSection: 'title', // title | coupon | snack | avatar
   diaryFilterDate: '',
   diaryFilterStudent: '',
@@ -70,14 +70,7 @@ export async function renderTeacherPortal(container, { teacher, presets, onLogou
     if (!tState.checkDate) tState.checkDate = dash.today;
     setGradeBandTheme(dash.classroom.gradeBand, { themed: false });
 
-    // Sync checkDraft for active date
-    tState.checkDraft = {};
-    dash.students
-      .filter((s) => s.status === 'active')
-      .forEach((s) => {
-        const found = dash.todayRoleChecks.find((c) => c.studentId === s.id);
-        tState.checkDraft[s.id] = found ? found.status : 'done';
-      });
+    syncCheckDraft(dash);
 
     connectEvents({ classroomId: dash.classroom.id }, (msg) => {
       if (['shop_updated', 'diary_updated', 'economy_updated', 'roles_updated', 'students_updated', 'tasks_updated'].includes(msg.eventType)) {
@@ -93,6 +86,15 @@ export async function renderTeacherPortal(container, { teacher, presets, onLogou
   };
 
   await paint();
+}
+
+// 고른 날짜에 저장된 체크를 불러와요 (저장한 적 없는 학생은 '완료'로 시작)
+function syncCheckDraft(dash) {
+  const saved = dash.recentRoleChecks?.[tState.checkDate || dash.today] || {};
+  tState.checkDraft = {};
+  dash.students.filter((s) => s.status === 'active').forEach((s) => {
+    tState.checkDraft[s.id] = saved[s.id] || 'done';
+  });
 }
 
 function getStudentJoinUrl(classCode) {
@@ -268,6 +270,7 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
   let bodyHtml = '';
   if (tState.tab === 'home') bodyHtml = renderHomeTab(dash, preset, joinUrl);
   else if (tState.tab === 'students') bodyHtml = renderStudentsTab(dash, preset);
+  else if (tState.tab === 'checks') bodyHtml = renderRoleCheckTab(dash, preset);
   else if (tState.tab === 'economy') bodyHtml = renderEconomyTab(dash, preset);
   else if (tState.tab === 'tasks') bodyHtml = renderTasksTab(dash);
   else if (tState.tab === 'diaries') bodyHtml = renderDiariesTab(dash, preset);
@@ -300,6 +303,9 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
         </button>
         <button class="tab-btn ${tState.tab === 'students' ? 'active' : ''}" data-tab="students">
           👧 학생·1인1역 (${dash.summary.activeCount})
+        </button>
+        <button class="tab-btn ${tState.tab === 'checks' ? 'active' : ''}" data-tab="checks">
+          ✅ 수행 체크 (${dash.todayRoleChecks.length ? `${dash.summary.todayDoneCount}/${dash.summary.activeCount}` : '오늘 체크 전'})
         </button>
         <button class="tab-btn ${tState.tab === 'economy' ? 'active' : ''}" data-tab="economy">
           💰 경제 ${pendingCount ? `<span class="tab-dot">${pendingCount}</span>` : ''}
@@ -460,12 +466,12 @@ function renderStudentsTab(dash, preset) {
     <div class="flex-between mb-3">
       <div>
         <h2 style="margin:0;">학생 · ${esc(preset.terms.role)}</h2>
-        <p class="small text-muted" style="margin:4px 0 0;">왼쪽에서 학생을 관리하고 역할을 배정하면, 오른쪽에서 바로 오늘 수행을 체크해요. 비밀번호는 <b>4자리 숫자</b>예요.</p>
+        <p class="small text-muted" style="margin:4px 0 0;">왼쪽 명부에서 역할을 배정하고, 오른쪽에서 역할을 만들고 고쳐요. 매일 하는 체크는 <b>✅ 수행 체크</b> 탭에 있어요. 비밀번호는 <b>4자리 숫자</b>예요.</p>
       </div>
       <div class="flex-wrap">
-        <button class="btn btn-sky btn-sm" id="print-all-reports-btn" title="감정일기 내용은 빼고 성장·경제 습관만 담아요">📄 학부모 리포트 (전체)</button>
         <button class="btn btn-ghost btn-sm" id="reset-all-pins-btn" title="반 전체 비밀번호를 한 번에 바꾸고 안내표를 인쇄해요">🔑 비밀번호 한꺼번에 초기화</button>
         <button class="btn btn-ghost btn-sm" id="add-bulk-stu-btn">📋 명단 일괄 추가</button>
+        <button class="btn btn-ghost btn-sm" id="print-all-reports-btn" title="학생별 성장 기록을 가정으로 보낼 수 있게 인쇄해요. 감정일기 내용은 넣지 않아요">🖨️ 성장 리포트 인쇄</button>
         <button class="btn btn-primary btn-sm" id="add-one-stu-btn">+ 학생 1명 추가</button>
       </div>
     </div>
@@ -498,7 +504,7 @@ function renderStudentsTab(dash, preset) {
                 <div class="small font-bold">${formatNum(s.balance)}</div>
               </div>
               <div class="flex" style="gap:3px;flex-wrap:nowrap;">
-                <button class="btn btn-ghost btn-sm icon-btn" data-report-stu="${esc(s.id)}" data-stu-name="${esc(s.name)}" title="학부모 리포트">📄</button>
+                <button class="btn btn-ghost btn-sm icon-btn" data-report-stu="${esc(s.id)}" data-stu-name="${esc(s.name)}" title="성장 리포트 인쇄">📄</button>
                 <button class="btn btn-ghost btn-sm icon-btn" data-reset-pin="${esc(s.id)}" data-stu-name="${esc(s.name)}" data-stu-num="${s.number}" title="비밀번호 초기화">🔑</button>
                 <button class="btn btn-ghost btn-sm icon-btn" data-toggle-status="${esc(s.id)}" data-cur-status="${s.status}" title="${s.status === 'active' ? '전출/숨김' : '복구'}">${s.status === 'active' ? '🙈' : '↩️'}</button>
               </div>
@@ -507,13 +513,10 @@ function renderStudentsTab(dash, preset) {
             )
             .join('')}
         </div>
-        <p class="small text-muted" style="margin:8px 0 0;">📄 리포트 · 🔑 비밀번호 초기화 · 🙈 전출/숨김</p>
+        <p class="small text-muted" style="margin:8px 0 0;">📄 성장 리포트 인쇄 · 🔑 비밀번호 초기화 · 🙈 전출/숨김</p>
       </div>
 
-      <div class="stack">
-        ${renderRoleCheckCard(dash)}
-        ${renderRoleListCard(dash, preset)}
-      </div>
+      ${renderRoleListCard(dash, preset)}
     </div>
   `;
 }
@@ -545,18 +548,63 @@ function renderEconomyTab(dash, preset) {
   `;
 }
 
+const CHECK_MARK = { done: ['●', 'done', '완료'], missed: ['✕', 'missed', '미수행'], absent: ['–', 'absent', '결석'] };
+
+// ✅ 수행 체크 탭: 날짜별 체크 + 그 주(월~금) 기록 한눈에
+function renderRoleCheckTab(dash, preset) {
+  const date = tState.checkDate || dash.today;
+  const base = new Date(`${date}T12:00:00`);
+  base.setDate(base.getDate() - ((base.getDay() + 6) % 7));
+  const days = ['월', '화', '수', '목', '금'].map((label) => {
+    const d = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
+    base.setDate(base.getDate() + 1);
+    return { label, d };
+  });
+  const active = dash.students.filter((s) => s.status === 'active');
+  return `
+    <div class="mb-3">
+      <h2 style="margin:0;">✅ ${esc(preset.terms.role)} 수행 체크</h2>
+      <p class="small text-muted" style="margin:4px 0 0;">날짜를 바꾸면 그날 저장한 체크를 불러와 고칠 수 있어요.</p>
+    </div>
+    ${renderRoleCheckCard(dash)}
+    <div class="card mt-3">
+      <h3 style="margin:0 0 8px;">🗓️ 한 주 기록 (${days[0].d.slice(5).replace('-', '/')} ~ ${days[4].d.slice(5).replace('-', '/')})</h3>
+      <div class="table-wrap">
+        <table class="data-table week-table">
+          <thead><tr><th>학생</th>${days
+            .map((x) => `<th><button type="button" class="btn btn-sm ${x.d === date ? 'btn-butter' : 'btn-ghost'}" data-check-day="${x.d}" ${x.d > dash.today || x.d < (dash.roleCheckFrom || '') ? 'disabled' : ''}>${x.label} ${Number(x.d.slice(8))}</button></th>`)
+            .join('')}<th>수행률</th></tr></thead>
+          <tbody>${active
+            .map((s) => {
+              const marks = days.map((x) => dash.recentRoleChecks?.[x.d]?.[s.id] || '');
+              const done = marks.filter((m) => m === 'done').length;
+              const counted = marks.filter((m) => m === 'done' || m === 'missed').length;
+              return `<tr><td class="font-bold">${s.number}번 ${esc(s.name)}</td>${marks
+                .map((m) => (m ? `<td><span class="week-mark week-${m}" title="${CHECK_MARK[m][2]}">${CHECK_MARK[m][0]}</span></td>` : '<td class="text-soft">·</td>'))
+                .join('')}<td class="font-bold">${counted ? `${Math.round((done / counted) * 100)}%` : '-'}</td></tr>`;
+            })
+            .join('')}</tbody>
+        </table>
+      </div>
+      <p class="small text-muted" style="margin:8px 0 0;">● 완료 · ✕ 미수행 · – 결석(수행률에서 빼요) · 가운뎃점은 아직 체크하지 않은 날</p>
+    </div>
+  `;
+}
+
 function renderRoleCheckCard(dash) {
+  const date = tState.checkDate || dash.today;
+  const saved = Object.keys(dash.recentRoleChecks?.[date] || {}).length;
   const activeStudents = dash.students.filter((s) => s.status === 'active');
   return `
       <div class="card card-mint">
         <div class="flex-between mb-2">
           <div>
-            <h3 style="margin:0;">오늘 역할 수행 체크</h3>
+            <h3 style="margin:0;">${date === dash.today ? '오늘' : esc(date)} 역할 수행 체크 ${saved ? '<span class="pill pill-mint">저장됨</span>' : '<span class="pill pill-butter">아직 저장 전</span>'}</h3>
             <p class="small text-muted" style="margin:2px 0 0;">완료하면 XP 바로 지급 · 이 체크가 <b>주급 수행률</b>이 돼요 (결석은 빼고 계산) · 📝 = 학생이 업무 보고</p>
           </div>
-          <input type="date" class="input" style="width:auto;min-height:38px;padding:4px 10px;" id="check-date-input" value="${esc(tState.checkDate || dash.today)}" />
+          <input type="date" class="input" style="width:auto;min-height:38px;padding:4px 10px;" id="check-date-input" aria-label="체크할 날짜" min="${esc(dash.roleCheckFrom || '')}" max="${esc(dash.today)}" value="${esc(date)}" />
         </div>
-        <div class="stack">
+        <div class="check-grid">
           ${activeStudents
             .map((s) => {
               const role = dash.roles.find((r) => r.id === s.roleId);
@@ -637,7 +685,7 @@ function renderEconSettle(dash) {
       </div>
       ${
         pv.needCheckCount && !pv.alreadySettled
-          ? `<div class="card-soft mb-2 small" style="border:1px solid #f7c7d4;">⚠️ 이번 주 <b>수행 체크 기록이 없는 학생이 ${pv.needCheckCount}명</b> 있어요. 이 학생들은 지급되지 않아요. '학생·1인1역' 탭에서 체크를 먼저 저장해 주세요.</div>`
+          ? `<div class="card-soft mb-2 small" style="border:1px solid #f7c7d4;">⚠️ 이번 주 <b>수행 체크 기록이 없는 학생이 ${pv.needCheckCount}명</b> 있어요. 이 학생들은 지급되지 않아요. '✅ 수행 체크' 탭에서 체크를 먼저 저장해 주세요.</div>`
           : ''
       }
       <div class="table-wrap">
@@ -1340,7 +1388,7 @@ function openReportWindow(win, reports, comment) {
     @media print{body{background:#fff}.toolbar{display:none}.page{box-shadow:none;margin:0 auto;border-radius:0;page-break-after:always}}
   `;
   win.document.open();
-  win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>위드 빌리지 학부모 리포트</title><style>${css}</style></head>
+  win.document.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>위드 빌리지 성장 리포트</title><style>${css}</style></head>
     <body><div class="toolbar"><button onclick="window.print()">🖨️ 인쇄 / PDF로 저장</button><span style="font-size:.85rem;color:#8a7f73;">${reports.length}명 · 감정일기 내용은 포함되지 않아요</span></div>
     ${reports.map((r) => renderReportPage(r, comment)).join('')}</body></html>`);
   win.document.close();
@@ -1349,7 +1397,7 @@ function openReportWindow(win, reports, comment) {
 function openReportModal(dash, studentId, studentName) {
   const cls = dash.classroom;
   const m = openModal(`
-    <h3 style="margin:0 0 6px;">📄 학부모 리포트 ${studentId ? `— ${esc(studentName)}` : '(우리 반 전체)'}</h3>
+    <h3 style="margin:0 0 6px;">🖨️ 성장 리포트 인쇄 ${studentId ? `— ${esc(studentName)}` : '(우리 반 전체)'}</h3>
     <p class="small text-muted" style="margin:0 0 12px;">성장(Lv·XP), 1인 1역, 경제 습관, 감정일기 <b>참여 일수</b>, 칭찬받은 강점을 담아요. 감정일기 내용과 감정 종류는 넣지 않아요.</p>
     <form id="report-form" class="stack">
       <div class="field"><label>기간 (월)</label><input name="month" type="month" class="input" value="${esc(dash.today.slice(0, 7))}" required /></div>
@@ -1616,9 +1664,14 @@ function bindTabListeners(container, dash, preset, reload) {
   // Roles: 역할 도감 · 칭호 제안 · 빠른 위드 지급 (teacherRoleWork.js)
   bindTeacherRoleWork(container, dash, reload);
 
-  container.querySelector('#check-date-input')?.addEventListener('change', (e) => {
-    tState.checkDate = e.target.value;
-  });
+  const goCheckDate = (d) => {
+    tState.checkDate = d && d <= dash.today ? d : dash.today;
+    syncCheckDraft(dash);
+    document.activeElement?.blur?.();
+    reload();
+  };
+  container.querySelector('#check-date-input')?.addEventListener('change', (e) => goCheckDate(e.target.value));
+  container.querySelectorAll('[data-check-day]').forEach((b) => b.addEventListener('click', () => goCheckDate(b.getAttribute('data-check-day'))));
   container.querySelectorAll('[data-chk-stu]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const sid = btn.getAttribute('data-chk-stu');

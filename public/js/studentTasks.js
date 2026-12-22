@@ -5,10 +5,13 @@ import { api, esc, formatNum, formatDateTime } from './api.js';
 import { showToast } from './components.js';
 
 const pState = { picked: new Set() };
+// 일일수학에서 아직 채점하지 않은 답 (화면이 새로 그려져도 남아요)
+const mathDraft = { setId: null, answers: {} };
 
 export function tasksTabBadge(home) {
   const n = (home.assignments || []).filter((a) => a.status === 'open' && a.needsSubmit && (!a.my || a.my.status === 'returned')).length;
-  return n ? `<span class="tab-dot">${n}</span>` : '';
+  const math = home.dailyMath?.questions.length && !home.dailyMath.completedAt ? 1 : 0;
+  return n + math ? `<span class="tab-dot">${n + math}</span>` : '';
 }
 
 const MY_STATUS = {
@@ -19,10 +22,59 @@ const MY_STATUS = {
 };
 
 export function renderStudentTasks(home) {
-  const list = home.assignments || [];
-  if (!list.length) {
+  const all = home.assignments || [];
+  const daily = all.filter((a) => a.recurring);
+  const once = all.filter((a) => !a.recurring);
+  if (!all.length && !home.dailyMath) {
     return `<div class="card text-center"><div style="font-size:2.4rem;">📚</div><h3>지금은 과제가 없어요</h3><p class="text-muted">선생님이 과제를 내면 여기에 나타나요.</p></div>`;
   }
+  const head = (t) => `<h3 style="margin:20px 0 10px;">${t}</h3>`;
+  return `
+    ${home.dailyMath ? renderStudentMath(home.dailyMath) : ''}
+    ${daily.length ? head('🔁 꾸준히 하는 과제') + renderTaskList(daily) : ''}
+    ${once.length ? head('📌 이번 과제') + renderTaskList(once) : ''}`;
+}
+
+function renderStudentMath(dm) {
+  if (mathDraft.setId !== dm.setId) {
+    mathDraft.setId = dm.setId;
+    mathDraft.answers = {};
+  }
+  const total = dm.questions.length;
+  const solved = dm.questions.filter((q) => q.my?.ok).length;
+  const reward = `${formatNum(dm.rewardWid)} 위드${dm.rewardXp ? ` + ${dm.rewardXp} XP` : ''}`;
+  if (!total) {
+    return `<div class="card"><h3 style="margin:0;">📐 일일수학</h3><p class="text-muted" style="margin:6px 0 0;">${dm.auto ? `새 문제는 ${esc(dm.time)}에 나와요.` : '선생님이 문제를 내면 여기에 나타나요.'}</p></div>`;
+  }
+  return `
+    <form class="card" id="s-math-form">
+      <div class="flex-between" style="flex-wrap:wrap;gap:8px;">
+        <div>
+          <h3 style="margin:0;">📐 일일수학 <span class="small text-muted">${esc(dm.date)}</span></h3>
+          <p class="small text-muted" style="margin:4px 0 0;">${solved === total ? '모두 맞혔어요! 정말 잘했어요. 🎉' : dm.rewarded ? '이 날의 보상은 이미 받았어요. 연습으로 풀어 봐요!' : `모두 맞히면 <b>${reward}</b>! 틀려도 힌트를 보고 다시 풀 수 있어요.`}</p>
+        </div>
+        <span class="pill ${solved === total ? 'pill-mint' : 'pill-butter'}">${solved} / ${total} 맞힘</span>
+      </div>
+      <div class="progress-track mt-2"><div class="progress-fill" style="width:${Math.round((solved / total) * 100)}%;"></div></div>
+      <ol class="sm-list">${dm.questions.map((q, i) => renderMathQuestion(q, i)).join('')}</ol>
+      ${solved === total ? '' : '<button type="submit" class="btn btn-primary" style="width:100%;">채점하기</button>'}
+    </form>`;
+}
+
+function renderMathQuestion(q, i) {
+  const ok = q.my?.ok;
+  const val = mathDraft.answers[q.id] ?? '';
+  const input = q.choices
+    ? `<div class="flex-wrap" role="radiogroup" aria-label="${i + 1}번 보기" style="gap:8px;">${q.choices.map((c) => `<label class="sm-choice"><input type="radio" name="m-${esc(q.id)}" data-math-q="${esc(q.id)}" value="${esc(c)}" ${val === c ? 'checked' : ''} /> ${esc(c)}</label>`).join('')}</div>`
+    : `<input class="input" data-math-q="${esc(q.id)}" value="${esc(val)}" maxlength="40" autocomplete="off" aria-label="${i + 1}번 답" placeholder="답" />`;
+  return `<li class="${ok ? 'is-ok' : q.my ? 'is-wrong' : ''}">
+    <div class="sm-q"><b>${i + 1}.</b> ${esc(q.q)}</div>
+    ${ok ? `<div class="font-bold">✅ ${esc(q.my.value)}</div>` : input}
+    ${q.my && !ok ? `<div class="small sm-hint">다시 한번! 아까 쓴 답: ${esc(q.my.value)}${q.hint ? `<br />💡 ${esc(q.hint)}` : ''}</div>` : ''}
+  </li>`;
+}
+
+function renderTaskList(list) {
   return `
     <p class="small text-muted" style="margin:0 0 12px;">과제를 하고 <b>제출</b>을 누르면 선생님(또는 과제 확인 담당 친구)이 확인해요. 완료되면 보상 위드가 통장에 들어와요!</p>
     <div class="stack">
@@ -30,13 +82,13 @@ export function renderStudentTasks(home) {
         .map((a) => {
           const my = a.my;
           const done = my?.status === 'approved';
-          const canSubmit = a.status === 'open' && a.needsSubmit && !done;
+          const canSubmit = a.needsSubmit && !done && (a.status === 'open' || (a.recurring && my?.status === 'returned'));
           return `
           <div class="card ${done ? 'card-mint' : ''}">
             <div class="flex-between" style="flex-wrap:wrap;gap:8px;">
               <div>
                 <div class="font-bold" style="font-size:1.1rem;">📘 ${esc(a.title)}</div>
-                <div class="small text-muted">${a.dueDate ? `마감일 ${esc(a.dueDate)} · ` : ''}보상 <b>${formatNum(a.rewardWid)} 위드</b>${a.rewardXp ? ` + ${a.rewardXp} XP` : ''}</div>
+                <div class="small text-muted">${a.dueDate ? `${a.recurring ? '' : '마감일 '}${esc(a.dueDate)} · ` : ''}보상 <b>${formatNum(a.rewardWid)} 위드</b>${a.rewardXp ? ` + ${a.rewardXp} XP` : ''}</div>
               </div>
               <div>${my ? MY_STATUS[my.status] || '' : a.status === 'closed' ? MY_STATUS.closed : a.needsSubmit ? '<span class="pill">아직 안 냈어요</span>' : '<span class="pill pill-sky">선생님이 확인해 줘요</span>'}</div>
             </div>
@@ -58,6 +110,30 @@ export function renderStudentTasks(home) {
 }
 
 export function bindStudentTasks(container, reload) {
+  container.querySelectorAll('[data-math-q]').forEach((el) => el.addEventListener('input', () => (mathDraft.answers[el.getAttribute('data-math-q')] = el.value)));
+  const mathForm = container.querySelector('#s-math-form');
+  mathForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const answers = {};
+    mathForm.querySelectorAll('[data-math-q]').forEach((el) => {
+      if (el.type !== 'radio' || el.checked) answers[el.getAttribute('data-math-q')] = el.value;
+    });
+    const btn = mathForm.querySelector('[type="submit"]');
+    btn.disabled = true;
+    try {
+      const r = await api('/api/student/daily-math/submit', { method: 'POST', body: { setId: mathDraft.setId, answers } });
+      mathDraft.answers = {};
+      if (r.rewarded) showToast(`모두 맞혔어요! +${formatNum(r.rewardWid)} 위드${r.rewardXp ? ` · +${r.rewardXp} XP` : ''} 🎉`, 'mint', 3600);
+      else if (r.finished) showToast('모두 맞혔어요! 🎉', 'mint');
+      else showToast(`${r.checked}문제 중 ${r.right}문제를 맞혔어요.${r.right < r.checked ? ' 힌트를 보고 다시 풀어 봐요!' : ''}`, r.right === r.checked ? 'mint' : 'default', 3200);
+      document.activeElement?.blur?.();
+      reload();
+    } catch (err) {
+      btn.disabled = false;
+      showToast(err.message, 'peach');
+      if (err.status === 409) reload();
+    }
+  });
   container.querySelectorAll('[data-task-submit]').forEach((form) =>
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

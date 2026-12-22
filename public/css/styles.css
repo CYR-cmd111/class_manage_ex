@@ -1418,3 +1418,35 @@ button.quest-row:not([disabled]):hover { filter: brightness(0.97); }
 .icon-btn { min-height: 32px; min-width: 34px; padding: 2px 6px; font-size: 0.95rem; }
 .roster-row .roster-meta { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .roster-head, .roster-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) 46px 112px; }
+
+/* ---------- v1.7 수행 체크 탭 · 일일수학 · 주기적 과제 ---------- */
+.check-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 10px; }
+.week-table th, .week-table td { text-align: center; }
+.week-table th:first-child, .week-table td:first-child { text-align: left; white-space: nowrap; }
+.week-mark { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-weight: 900; font-size: 0.8rem; }
+.week-done { background: var(--mint-soft); color: var(--mint-dark); }
+.week-missed { background: var(--rose-soft); color: #c6455d; }
+.week-absent { background: var(--sky-soft); color: var(--sky-dark); }
+.dm-seg { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: var(--radius-pill); background: #fff3e6; }
+.dm-seg button { min-height: 40px; border: 0; border-radius: var(--radius-pill); background: transparent; font: inherit; font-weight: 800; color: var(--text-muted); cursor: pointer; }
+.dm-seg button.is-on { background: #fff; color: var(--text); box-shadow: var(--shadow-sm); }
+.dm-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.dm-list, .sm-list { list-style: none; margin: 0; padding: 0; }
+.dm-list { display: flex; flex-direction: column; gap: 8px; max-height: 560px; overflow-y: auto; }
+.dm-list li { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 10px 12px; border-radius: 14px; border: 1px solid var(--border); background: #fff; overflow-wrap: anywhere; }
+.dm-list .btn { flex-shrink: 0; }
+.dm-days { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.dm-days legend { font-weight: 800; margin-bottom: 6px; padding: 0; font-size: 0.88rem; }
+.dm-days label { position: relative; cursor: pointer; }
+.dm-days input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.dm-days span { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 2px solid var(--border-strong); font-weight: 800; }
+.dm-days input:checked + span { background: var(--butter); border-color: var(--butter-dark); color: #3d352e; }
+.dm-days input:focus-visible + span { outline: 3px solid var(--sky-dark); outline-offset: 2px; }
+.sm-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; margin: 16px 0; }
+.sm-list li { display: flex; flex-direction: column; gap: 8px; padding: 14px; border-radius: 16px; border: 2px solid var(--border); }
+.sm-list li.is-ok { border-color: var(--mint); }
+.sm-list li.is-wrong { border-color: var(--rose); }
+.sm-q { line-height: 1.5; overflow-wrap: anywhere; }
+.sm-hint { line-height: 1.5; }
+.sm-choice { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: var(--radius-pill); border: 2px solid var(--border-strong); font-weight: 800; cursor: pointer; }
+@media (max-width: 520px) { .dm-row { grid-template-columns: 1fr; } }

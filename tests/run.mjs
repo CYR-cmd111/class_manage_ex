@@ -75,6 +75,48 @@ const localCall = async (method, p, body, token) => {
 };
 failed += await runScenario(localCall, '브라우저 단독 방식 (Live Server)');
 
+// --- 일일수학 문제: 모든 단원에서 20문제가 나오고, 적어 둔 정답이 채점을 통과하는지 · 날짜가 바뀔 때 ---
+{
+  const load = (f) => import(pathToFileURL(path.join(ROOT, 'public/js', f)).href);
+  const { unitCatalog, makeQuestions, isCorrect } = await load('mathBank.js');
+  const rec = await load('recurringTasks.js');
+  const dm = await load('dailyMath.js');
+  const check = (cond, msg) => {
+    if (cond) return;
+    console.log(`   ❌ ${msg}`);
+    failed++;
+  };
+  for (const [g, units] of Object.entries(unitCatalog())) {
+    for (const u of [...units, { id: 'all', name: '모든 단원' }]) {
+      for (let i = 0; i < 20; i++) {
+        const qs = makeQuestions(Number(g), u.id, 20);
+        check(qs.length === 20 && new Set(qs.map((q) => q.q)).size === 20, `${g}학년 ${u.name}: 겹치지 않는 20문제`);
+        const bad = qs.find((q) => !isCorrect(q, q.a) || /NaN|undefined/.test(q.q + q.a + q.h));
+        check(!bad, `${g}학년 ${u.name}: 잘못된 문제 ${JSON.stringify(bad)}`);
+      }
+    }
+  }
+  for (const [a, given, want, exact] of [
+    ['5000', '5,000', true], ['120만', '1200000', true], ['120만', '120', false], ['12cm', '12', true], ['12cm', '12mm', false], ['12cm²', '12㎠', true],
+    ['5/3', '1과 2/3', true, true], ['5/3', '1 2/3', true, true], ['5/3', '12/3', false], ['1/2', '2/4', false, true], ['3시 30분', '3시30분', true], ['3시 30분', '3', false], ['30도', '30°', true],
+  ]) check(isCorrect({ a, exact }, given) === want, `채점: 정답 ${a}, 쓴 답 ${given}`);
+
+  let n = 0;
+  const id = (p) => `${p}${++n}`;
+  const db = { classrooms: [], students: [], assignments: [], assignmentSubmissions: [] };
+  dm.ensureDailyMathTables(db);
+  const cls = { id: 'c', className: '4학년 1반' };
+  const at = (day, h) => new Date(2026, 11, day, h, 0); // 2026-12-21 = 월요일
+  rec.createRecurring(db, id, cls, { title: '독서', days: [1, 2] });
+  rec.refreshRecurring(db, id, cls, at(21, 9));
+  rec.refreshRecurring(db, id, cls, at(22, 9));
+  rec.refreshRecurring(db, id, cls, at(23, 9));
+  check(db.assignments.length === 2 && db.assignments.every((a) => a.status === 'closed'), '주기적 과제: 날이 바뀌면 새로 나오고 지난 것은 마감');
+  dm.applyDailyMathSettings(db, cls, { enabled: true, time: '08:30' });
+  check(!dm.refreshDailyMath(db, id, cls, at(21, 8)) && dm.refreshDailyMath(db, id, cls, at(21, 9)), '일일수학: 정한 시각 전에는 안 나오고 뒤에 나옴');
+  check(!dm.refreshDailyMath(db, id, cls, at(26, 9)), '일일수학: 주말에는 쉼');
+}
+
 // --- 3) 문법 검사 ---
 const jsDir = path.join(ROOT, 'public/js');
 for (const f of readdirSync(jsDir).filter((x) => x.endsWith('.js'))) {

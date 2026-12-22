@@ -159,7 +159,7 @@ function openRoleEditor(dash, role, reload) {
       if (role) await api(`/api/teacher/roles/${role.id}`, { method: 'PATCH', body });
       else await api(`/api/teacher/classrooms/${cls.id}/roles`, { method: 'POST', body });
       closeModal();
-      showToast(role ? '역할을 고쳤어요!' : `${body.title} 역할이 생겼어요! 학생 관리 탭에서 담당 학생을 정해 주세요.`, 'mint', 3200);
+      showToast(role ? '역할을 고쳤어요!' : `${body.title} 역할이 생겼어요! 학생 명부에서 담당 학생을 정해 주세요.`, 'mint', 3200);
       reload();
     } catch (err) {
       showToast(err.message, 'peach');

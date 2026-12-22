@@ -267,6 +267,44 @@ const AUDIT_ROUTES = [
       return { classroomId: a.classroomId, category: 'tasks', summary: `과제 ${act} — ${a.title}: ${names.slice(0, 5).join(', ')}${names.length > 5 ? ` 외 ${names.length - 5}명` : ''}` };
     },
   },
+  // 주기적 과제 · 일일수학
+  {
+    method: 'POST',
+    re: /^\/api\/teacher\/classrooms\/([^/]+)\/recurring-tasks$/,
+    describe: ({ m, body }) => ({ classroomId: m[1], category: 'tasks', summary: `주기적 과제 만들기 — ${String(body.title || '').slice(0, 40)}` }),
+  },
+  ...['PATCH', 'DELETE'].map((method) => ({
+    method,
+    re: /^\/api\/teacher\/recurring-tasks\/([^/]+)$/,
+    describe: ({ db, m, body }) => {
+      const t = (db.recurringTasks || []).find((x) => x.id === m[1]);
+      const act = method === 'DELETE' ? '삭제' : body.active === false ? '쉬기' : body.active === true ? '다시 시작' : '수정';
+      return t && { classroomId: t.classroomId, category: 'tasks', summary: `주기적 과제 ${act} — ${t.title}` };
+    },
+  })),
+  {
+    method: 'PATCH',
+    re: /^\/api\/teacher\/classrooms\/([^/]+)\/daily-math$/,
+    describe: ({ db, m }) => {
+      const s = db.classrooms.find((c) => c.id === m[1])?.dailyMath;
+      return s && { classroomId: m[1], category: 'tasks', summary: `일일수학 설정 — ${s.enabled ? '켜짐' : '꺼짐'}, ${s.grade}학년 ${s.count}문제, 보상 ${s.rewardWid} 위드 + ${s.rewardXp} XP` };
+    },
+  },
+  {
+    method: 'POST',
+    re: /^\/api\/teacher\/classrooms\/([^/]+)\/daily-math\/generate$/,
+    describe: ({ m }) => ({ classroomId: m[1], category: 'tasks', summary: '일일수학 새 문제 뽑기' }),
+  },
+  {
+    method: 'POST',
+    re: /^\/api\/teacher\/classrooms\/([^/]+)\/daily-math\/questions$/,
+    describe: ({ m, body }) => ({ classroomId: m[1], category: 'tasks', summary: `일일수학 문제 직접 추가 — ${String(body.q || '').slice(0, 30)}` }),
+  },
+  {
+    method: 'DELETE',
+    re: /^\/api\/teacher\/classrooms\/([^/]+)\/daily-math\/questions\/([^/]+)$/,
+    describe: ({ m }) => ({ classroomId: m[1], category: 'tasks', summary: '일일수학 문제 삭제' }),
+  },
   // 1인1역 학생 담당자가 한 일
   {
     method: 'POST',

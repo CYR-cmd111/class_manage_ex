@@ -19,6 +19,8 @@ import * as adv from './advancedFeatures.js';
 import * as cf from './classFeatures.js';
 import * as rw from './roleWork.js';
 import * as asg from './assignments.js';
+import * as dm from './dailyMath.js';
+import * as rec from './recurringTasks.js';
 import * as audit from './auditLog.js';
 import * as pay from './payroll.js';
 import * as qp from './quickPresets.js';
@@ -229,11 +231,13 @@ function seedLocalDb() {
 
 const demoCtx = { genId, secret: (pin) => ({ pin }) };
 
+const ensureNewTables = (db) => rec.ensureRecurringTable(dm.ensureDailyMathTables(db));
+
 function loadDb() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
-      const db = audit.ensureAuditTable(asg.ensureAssignmentTables(adv.ensureAdvancedTables(JSON.parse(raw))));
+      const db = ensureNewTables(audit.ensureAuditTable(asg.ensureAssignmentTables(adv.ensureAdvancedTables(JSON.parse(raw)))));
       if (adv.seedShopSections(db, genId)) saveDb(db); // 예전 학급에 칭호샵·매점 기본 상품 채우기
       if (adv.seedAvatarCatalog(db, genId)) saveDb(db); // 예전 학급 꾸미기 가게에 새 아이템 채우기
       if (ensureDemoBandClasses(db, demoCtx)) saveDb(db); // 저학년·고학년 예시 학급
@@ -242,7 +246,7 @@ function loadDb() {
   } catch {
     // ignore
   }
-  const db = audit.ensureAuditTable(asg.ensureAssignmentTables(adv.ensureAdvancedTables(seedLocalDb())));
+  const db = ensureNewTables(audit.ensureAuditTable(asg.ensureAssignmentTables(adv.ensureAdvancedTables(seedLocalDb()))));
   db.classrooms.forEach((c) => (c.shopSectionsSeeded = true));
   ensureDemoBandClasses(db, demoCtx); // 저학년·고학년 예시 학급
   saveDb(db);
@@ -488,6 +492,12 @@ async function handleLocalApiInner(path, options = {}, token = '') {
   };
   const advCtx = { genId, addTx: (...args) => addTx(db, ...args), addXp: (...args) => addXp(db, ...args) };
   const query = new URLSearchParams(path.split('?')[1] || '');
+  // 화면을 열 때: 오늘의 일일수학·주기적 과제가 아직 없으면 만들어요
+  const refreshDailyTasks = (cls) => {
+    const math = dm.refreshDailyMath(db, genId, cls);
+    const tasks = rec.refreshRecurring(db, genId, cls);
+    if (math || tasks) saveDb(db);
+  };
 
   if (method === 'GET' && pathname === '/api/presets') {
     return { gradePresets: GRADE_PRESETS, selTags: SEL_TAGS, empathyStickers: EMPATHY_STICKERS, titles: TITLES, lanIp: null, port: location.port };
@@ -627,6 +637,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
   if (method === 'GET' && m) {
     const t = needTeacher();
     const cls = ownedCls(t, m[1]);
+    refreshDailyTasks(cls);
     const today = todayLocal();
     const students = db.students.filter((s) => s.classroomId === cls.id).sort((a, b) => a.number - b.number).map((s) => sanitizeStudent(db, s, true));
     const active = students.filter((s) => s.status === 'active');
@@ -642,10 +653,13 @@ async function handleLocalApiInner(path, options = {}, token = '') {
       students,
       roles: rw.describeRoles(db.roles.filter((r) => r.classroomId === cls.id && r.isActive)),
       todayRoleChecks,
+      ...pay.recentRoleChecks(db, cls, today),
       roleReports: rw.recentRoleReports(db, cls.id),
       titleProposals: rw.describeTitleProposals(db, db.titleProposals.filter((p) => p.classroomId === cls.id && p.status !== 'cancelled')).slice(0, 40),
       roleWork: { ...rw.roleWorkSettings(cls), ...asg.paymasterSettings(cls) },
       assignments: asg.teacherAssignmentsView(db, cls),
+      recurringTasks: rec.recurringView(db, cls),
+      dailyMath: dm.teacherDailyMathView(db, cls),
       quickPresets: qp.quickPresetsOf(cls),
       payroll: pay.payrollSettings(cls),
       shopItems: db.shopItems.filter((i) => i.classroomId === cls.id && i.isActive),
@@ -1041,6 +1055,40 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     emitLocal('economy_updated', cls.id);
     return results;
   }
+  // v1.7: 주기적 과제 (recurringTasks.js) · 일일수학 (dailyMath.js)
+  m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/recurring-tasks$/);
+  if (method === 'POST' && m) {
+    const cls = ownedCls(needTeacher(), m[1]);
+    const task = rec.createRecurring(db, genId, cls, body);
+    rec.refreshRecurring(db, genId, cls);
+    saveDb(db);
+    emitLocal('tasks_updated', cls.id);
+    return { task };
+  }
+  m = pathname.match(/^\/api\/teacher\/recurring-tasks\/([^/]+)$/);
+  if ((method === 'PATCH' || method === 'DELETE') && m) {
+    const task = ownedRecord(needTeacher(), db.recurringTasks.filter((x) => !x.deleted), m[1], '과제');
+    if (method === 'PATCH') rec.patchRecurring(db, task, body);
+    else rec.deleteRecurring(db, task);
+    rec.refreshRecurring(db, genId, db.classrooms.find((c) => c.id === task.classroomId));
+    saveDb(db);
+    emitLocal('tasks_updated', task.classroomId);
+    return { task };
+  }
+  m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/daily-math(?:\/(generate|questions)(?:\/([^/]+))?)?$/);
+  if (m) {
+    const cls = ownedCls(needTeacher(), m[1]);
+    if (method === 'PATCH' && !m[2]) {
+      dm.applyDailyMathSettings(db, cls, body);
+      dm.refreshDailyMath(db, genId, cls);
+    } else if (method === 'POST' && m[2] === 'generate') dm.generateSet(db, genId, cls);
+    else if (method === 'POST' && m[2] === 'questions' && !m[3]) dm.addQuestion(db, genId, cls, body);
+    else if (method === 'DELETE' && m[2] === 'questions' && m[3]) dm.deleteQuestion(db, advCtx, cls, m[3]);
+    else fail(404, '요청을 찾을 수 없습니다.');
+    saveDb(db);
+    emitLocal('tasks_updated', cls.id);
+    return { dailyMath: dm.teacherDailyMathView(db, cls) };
+  }
   m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/audit$/);
   if (method === 'GET' && m) {
     const cls = ownedCls(needTeacher(), m[1]);
@@ -1078,6 +1126,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
   // Student APIs
   if (method === 'GET' && pathname === '/api/student/home') {
     const { student, classroom } = needStudent();
+    refreshDailyTasks(classroom);
     const today = todayLocal();
     const diaries = db.diaries.filter((d) => d.studentId === student.id).sort((a, b) => (a.date < b.date ? 1 : -1));
     return {
@@ -1088,6 +1137,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
       todayCheck: db.roleChecks.find((c) => c.studentId === student.id && c.date === today) || null,
       work: rw.buildWorkView(db, classroom, student, today),
       assignments: asg.studentAssignmentsView(db, classroom, student),
+      dailyMath: dm.studentDailyMathView(db, classroom, student),
       titleProposals: db.titleProposals.filter((p) => p.studentId === student.id && p.status !== 'cancelled').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 10),
       todayDiary: diaries.find((d) => d.date === today) || null,
       diaries,
@@ -1120,6 +1170,14 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     emitLocal('tasks_updated', classroom.id);
     emitLocal('economy_updated', classroom.id);
     return { submission: r.submission };
+  }
+  if (method === 'POST' && pathname === '/api/student/daily-math/submit') {
+    const { student, classroom } = needStudent();
+    const result = dm.submitDailyMath(db, advCtx, classroom, student, body);
+    saveDb(db);
+    emitLocal('tasks_updated', classroom.id);
+    if (result.rewarded) emitLocal('economy_updated', classroom.id);
+    return { ...result, dailyMath: dm.studentDailyMathView(db, classroom, student) };
   }
   m = pathname.match(/^\/api\/student\/assignments\/([^/]+)\/submit$/);
   if (method === 'POST' && m) {

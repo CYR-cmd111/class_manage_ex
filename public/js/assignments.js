@@ -8,7 +8,7 @@
 //   ② 선생님이 '위드 지급 담당'(kind: paymaster) 역할을 맡긴 학생 — 한 번에·하루에 줄 수 있는 양에 한도가 있어요
 // 학생 담당자가 한 일은 모두 감사 로그(auditLog.js)에 남아 선생님이 확인해요.
 
-import { advFail, localDate } from './advancedFeatures.js';
+import { advFail, localDate, shiftDate } from './advancedFeatures.js';
 import { resolveRoleWork } from './localPresets.js';
 
 export function ensureAssignmentTables(db) {
@@ -107,10 +107,11 @@ export function submitAssignment(db, genId, cls, student, assignmentId, body) {
   ensureAssignmentTables(db);
   const a = db.assignments.find((x) => x.id === assignmentId && x.classroomId === cls.id && x.status !== 'deleted');
   if (!a) advFail(404, '과제를 찾을 수 없어요.');
-  if (a.status !== 'open') advFail(400, '마감된 과제예요.');
-  if (a.needsSubmit === false) advFail(400, '이 과제는 선생님이 완료를 확인해 줘요.');
+    if (a.needsSubmit === false) advFail(400, '이 과제는 선생님이 완료를 확인해 줘요.');
   const note = String(body.note || '').trim().slice(0, 200);
   let sub = db.assignmentSubmissions.find((s) => s.assignmentId === a.id && s.studentId === student.id);
+  // 주기적 과제는 날이 바뀌면 저절로 마감되니, 돌려받은 것은 마감 뒤에도 다시 낼 수 있어요
+  if (a.status !== 'open' && !(a.templateId && sub?.status === 'returned')) advFail(400, '마감된 과제예요.');
   if (sub && sub.status === 'approved') advFail(409, '이미 완료 확인을 받은 과제예요.');
   const now = new Date().toISOString();
   if (!sub) {
@@ -235,8 +236,12 @@ function nameOf(db, id) {
 export function teacherAssignmentsView(db, cls) {
   ensureAssignmentTables(db);
   const students = db.students.filter((s) => s.classroomId === cls.id && s.status === 'active').sort((a, b) => a.number - b.number);
+  const recent = shiftDate(localDate(), -14);
+  const waiting = new Set(db.assignmentSubmissions.filter((s) => s.classroomId === cls.id && s.status === 'submitted').map((s) => s.assignmentId));
   return db.assignments
     .filter((a) => a.classroomId === cls.id && a.status !== 'deleted')
+    // 주기적 과제는 날마다 쌓이니 최근 2주와 확인할 것이 남은 것만 보여요
+    .filter((a) => !a.templateId || a.status === 'open' || a.dueDate >= recent || waiting.has(a.id))
     .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
     .map((a) => {
       const subs = db.assignmentSubmissions.filter((s) => s.assignmentId === a.id);
@@ -282,11 +287,12 @@ export function studentAssignmentsView(db, cls, student) {
         rewardWid: a.rewardWid,
         rewardXp: a.rewardXp,
         needsSubmit: a.needsSubmit !== false,
+        recurring: Boolean(a.templateId),
         status: a.status,
         my: sub ? { status: sub.status, note: sub.note, comment: sub.comment, submittedAt: sub.submittedAt, reviewedAt: sub.reviewedAt, reviewerName: sub.reviewedBy?.type === 'student' ? sub.reviewedBy.name : '선생님' } : null,
       };
     })
-    .filter((a) => a.status === 'open' || a.my)
+    .filter((a) => a.status === 'open' || (a.my && (!a.recurring || a.my.status === 'returned' || a.my.status === 'submitted' || a.dueDate >= shiftDate(localDate(), -3))))
     .sort((a, b) => (a.status === b.status ? ((a.dueDate || '9') > (b.dueDate || '9') ? 1 : -1) : a.status === 'open' ? -1 : 1));
 }
 
@@ -295,7 +301,7 @@ export function paymasterView(db, cls, payer, today = localDate()) {
   ensureAssignmentTables(db);
   const st = paymasterSettings(cls);
   const given = givenToday(db, payer, today);
-  const openTasks = db.assignments.filter((a) => a.classroomId === cls.id && a.status === 'open');
+  const openTasks = db.assignments.filter((a) => a.classroomId === cls.id && (a.status === 'open' || (a.templateId && a.status === 'closed')));
   const queue = st.paymasterCanReviewTasks
     ? db.assignmentSubmissions
         .filter((s) => s.classroomId === cls.id && s.status === 'submitted' && s.studentId !== payer.id && openTasks.some((a) => a.id === s.assignmentId))

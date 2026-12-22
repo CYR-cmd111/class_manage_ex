@@ -1,10 +1,12 @@
-// 선생님 화면 v1.5: '📚 과제' 탭 · '📜 감사 로그' (경제 탭 안) · 위드 지급 담당 설정
+// 선생님 화면: '📚 과제' 탭(주기적/일시적) · '📜 감사 로그' (경제 탭 안) · 위드 지급 담당 설정
 // teacher.js가 그리는 화면 안에 끼워 넣는 조각들입니다.
 
 import { api, esc, formatNum, formatDateTime } from './api.js';
 import { showToast, openModal, closeModal, txTypeLabel } from './components.js';
 
-const kState = { openTaskId: null, picked: new Set(), auditWho: 'all', auditKind: 'all' };
+import { renderDailyMath, bindDailyMath, bindRecurring, dayText } from './teacherMath.js';
+
+const kState = { kind: 'recurring', openTaskId: null, picked: new Set(), auditWho: 'all', auditKind: 'all' };
 
 const SUB_STATUS = {
   none: '<span class="pill">안 냄</span>',
@@ -15,49 +17,96 @@ const SUB_STATUS = {
 };
 
 export function pendingTaskCount(dash) {
-  return (dash.assignments || []).filter((a) => a.status === 'open').reduce((n, a) => n + a.counts.submitted, 0);
+  return (dash.assignments || []).filter((a) => a.status === 'open' || a.templateId).reduce((n, a) => n + a.counts.submitted, 0);
 }
 
 /* ---------- 📚 과제 탭 ---------- */
 
 export function renderTasksTab(dash) {
-  const list = dash.assignments || [];
   const rw = dash.roleWork || {};
+  const all = dash.assignments || [];
+  const waiting = (list) => list.reduce((n, a) => n + (a.status === 'open' || a.templateId ? a.counts.submitted : 0), 0);
+  const kinds = [
+    ['recurring', '🔁 주기적 과제', waiting(all.filter((a) => a.templateId))],
+    ['once', '📌 일시적 과제', waiting(all.filter((a) => !a.templateId))],
+  ];
   return `
-    <div class="flex-between mb-3">
-      <div>
-        <h2 style="margin:0;">📚 과제</h2>
-        <p class="small text-muted" style="margin:4px 0 0;">과제를 내면 학생 화면에 나타나요. 제출을 확인해 <b>완료</b>를 누르면 정해 둔 보상 위드·XP가 바로 들어가요.
-        ${rw.paymasterCanReviewTasks !== false ? "'위드 지급 담당' 역할 학생도 확인할 수 있고, 한 일은 모두 📜 감사 로그에 남아요." : ''}</p>
-      </div>
+    <div class="mb-3">
+      <h2 style="margin:0;">📚 과제</h2>
+      <p class="small text-muted" style="margin:4px 0 0;">제출을 확인해 <b>완료</b>를 누르면 보상 위드·XP가 바로 들어가요.
+      ${rw.paymasterCanReviewTasks !== false ? "'위드 지급 담당' 역할 학생도 확인할 수 있고, 한 일은 모두 📜 감사 로그에 남아요." : ''}</p>
+    </div>
+    <div class="flex-wrap mb-3" role="group" aria-label="과제 종류">
+      ${kinds.map(([id, label, n]) => `<button type="button" class="btn ${kState.kind === id ? 'btn-butter' : 'btn-ghost'} btn-sm" aria-pressed="${kState.kind === id}" data-task-kind="${id}">${label}${n ? ` <span class="tab-dot">${n}</span>` : ''}</button>`).join('')}
+    </div>
+    ${kState.kind === 'recurring' ? renderRecurringSection(dash) : renderOnceSection(all.filter((a) => !a.templateId))}
+  `;
+}
+
+function renderOnceSection(list) {
+  return `
+    <div class="flex-between mb-2">
+      <p class="small text-muted" style="margin:0;">한 번만 내는 과제예요. 마감일을 정할 수 있어요.</p>
       <button class="btn btn-primary btn-sm" id="add-task-btn">+ 과제 내기</button>
     </div>
+    ${list.length ? `<div class="stack">${list.map((a) => renderTaskCard(a)).join('')}</div>` : '<div class="card text-center"><p class="text-muted">아직 낸 과제가 없어요. <b>+ 과제 내기</b>를 눌러 보세요.</p></div>'}`;
+}
+
+function renderRecurringSection(dash) {
+  const tasks = dash.recurringTasks || [];
+  const all = (dash.assignments || []).filter((a) => a.templateId);
+  // 지운 주기적 과제라도 확인할 제출이 남아 있으면 보여요
+  const orphans = all.filter((a) => a.counts.submitted && !tasks.some((t) => t.id === a.templateId));
+  return `
+    ${renderDailyMath(dash)}
+    <div class="flex-between mb-2">
+      <div><h3 style="margin:0;">🔁 요일마다 나오는 과제</h3><p class="small text-muted" style="margin:4px 0 0;">요일을 정해 두면 그날 과제가 저절로 나오고, 다음 날 저절로 마감돼요.</p></div>
+      <button class="btn btn-primary btn-sm" id="add-rec-btn">+ 주기적 과제 만들기</button>
+    </div>
     ${
-      list.length
-        ? `<div class="stack">${list.map((a) => renderTaskCard(a)).join('')}</div>`
-        : '<div class="card text-center"><div style="font-size:2.4rem;">📚</div><p class="text-muted">아직 낸 과제가 없어요. 오른쪽 위 <b>+ 과제 내기</b>를 눌러 보세요.</p></div>'
-    }
-  `;
+      tasks.length || orphans.length
+        ? `<div class="stack">${tasks
+            .map((t) => {
+              const mine = all.filter((a) => a.templateId === t.id);
+              const show = mine.filter((a) => a.status === 'open' || a.counts.submitted);
+              return `<div class="card">
+                <div class="flex-between" style="flex-wrap:wrap;gap:8px;">
+                  <div>
+                    <div class="font-bold" style="font-size:1.1rem;">${esc(t.title)} <span class="pill ${t.active ? 'pill-lavender' : ''}">${t.active ? dayText(t.days) : '쉬는 중'}</span></div>
+                    <div class="small text-muted">할 때마다 <b>${formatNum(t.rewardWid)} 위드</b>${t.rewardXp ? ` + ${t.rewardXp} XP` : ''}${t.description ? ` · ${esc(t.description)}` : ''}</div>
+                  </div>
+                  <div class="flex-wrap" style="gap:6px;">
+                    <button class="btn btn-ghost btn-sm" data-rec-edit="${esc(t.id)}">수정</button>
+                    <button class="btn btn-ghost btn-sm" data-rec-active="${esc(t.id)}" data-next="${t.active ? 'off' : 'on'}">${t.active ? '잠시 쉬기' : '다시 시작'}</button>
+                    <button class="btn btn-danger btn-sm" data-rec-del="${esc(t.id)}">삭제</button>
+                  </div>
+                </div>
+                ${show.length ? `<div class="stack mt-2">${show.map((a) => renderTaskCard(a)).join('')}</div>` : t.active ? '<p class="small text-soft" style="margin:8px 0 0;">오늘은 나온 과제가 없어요.</p>' : ''}
+              </div>`;
+            })
+            .join('')}${orphans.map((a) => renderTaskCard(a)).join('')}</div>`
+        : '<div class="card text-center"><p class="text-muted">예: 평일마다 아침 독서, 매주 금요일 일기장 내기</p></div>'
+    }`;
 }
 
 function renderTaskCard(a) {
   const open = kState.openTaskId === a.id;
   const waiting = a.rows.filter((r) => r.status === 'submitted');
   return `
-    <div class="card ${a.status === 'closed' ? 'card-soft' : ''}">
+    <div class="${a.templateId ? 'card-soft' : `card ${a.status === 'closed' ? 'card-soft' : ''}`}">
       <div class="flex-between" style="flex-wrap:wrap;gap:8px;">
         <div>
-          <div class="font-bold" style="font-size:1.1rem;">${esc(a.title)} ${a.status === 'closed' ? '<span class="pill">마감</span>' : '<span class="pill pill-mint">진행 중</span>'}</div>
-          <div class="small text-muted">${a.dueDate ? `마감일 ${esc(a.dueDate)} · ` : ''}${a.needsSubmit === false ? '제출 없이 완료 체크' : '학생 제출 → 확인'} · 보상 <b>${formatNum(a.rewardWid)} 위드</b>${a.rewardXp ? ` + ${a.rewardXp} XP` : ''}</div>
-          ${a.description ? `<div class="small" style="margin-top:4px;">${esc(a.description)}</div>` : ''}
+          <div class="font-bold" style="font-size:1.1rem;">${a.templateId ? `${esc(a.dueDate)} 과제` : esc(a.title)} ${a.status === 'closed' ? '<span class="pill">마감</span>' : '<span class="pill pill-mint">진행 중</span>'}</div>
+          <div class="small text-muted">${a.dueDate && !a.templateId ? `마감일 ${esc(a.dueDate)} · ` : ''}${a.needsSubmit === false ? '제출 없이 완료 체크' : '학생 제출 → 확인'} · 보상 <b>${formatNum(a.rewardWid)} 위드</b>${a.rewardXp ? ` + ${a.rewardXp} XP` : ''}</div>
+          ${a.description && !a.templateId ? `<div class="small" style="margin-top:4px;">${esc(a.description)}</div>` : ''}
         </div>
         <div class="flex-wrap" style="gap:6px;">
           <span class="pill pill-butter">확인 전 ${a.counts.submitted}</span>
           <span class="pill pill-mint">완료 ${a.counts.approved}/${a.counts.total}</span>
           <button class="btn btn-ghost btn-sm" data-task-toggle="${esc(a.id)}">${open ? '접기' : '학생별 보기'}</button>
-          <button class="btn btn-ghost btn-sm" data-task-edit="${esc(a.id)}">수정</button>
+          ${a.templateId ? '' : `<button class="btn btn-ghost btn-sm" data-task-edit="${esc(a.id)}">수정</button>
           <button class="btn btn-ghost btn-sm" data-task-status="${esc(a.id)}" data-next="${a.status === 'open' ? 'closed' : 'open'}">${a.status === 'open' ? '마감' : '다시 열기'}</button>
-          <button class="btn btn-danger btn-sm" data-task-del="${esc(a.id)}">삭제</button>
+          <button class="btn btn-danger btn-sm" data-task-del="${esc(a.id)}">삭제</button>`}
         </div>
       </div>
       ${
@@ -156,6 +205,14 @@ function openTaskEditor(dash, task, reload) {
 
 export function bindTasksTab(container, dash, reload) {
   const find = (id) => (dash.assignments || []).find((a) => a.id === id);
+  bindDailyMath(container, dash, reload);
+  bindRecurring(container, dash, reload);
+  container.querySelectorAll('[data-task-kind]').forEach((b) =>
+    b.addEventListener('click', () => {
+      kState.kind = b.getAttribute('data-task-kind');
+      reload();
+    })
+  );
   container.querySelector('#add-task-btn')?.addEventListener('click', () => openTaskEditor(dash, null, reload));
   container.querySelectorAll('[data-task-edit]').forEach((b) => b.addEventListener('click', () => openTaskEditor(dash, find(b.getAttribute('data-task-edit')), reload)));
   container.querySelectorAll('[data-task-toggle]').forEach((b) =>

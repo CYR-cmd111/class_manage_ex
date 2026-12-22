@@ -150,3 +150,15 @@ export function salaryReason(periodKey, item) {
   const taxNote = item.tax > 0 ? ` (세금 ${item.tax} 위드 공제)` : '';
   return `${periodKey} ${item.roleTitle} 주급 (수행률 ${item.ratePercent}% → ${item.payPercent}% 지급)${taxNote}`;
 }
+
+// 수행 체크 탭: 최근 60일 체크를 { 날짜: { 학생id: 상태 } } 모양으로
+export function recentRoleChecks(db, cls, todayStr) {
+  const d = new Date(`${todayStr}T12:00:00`);
+  d.setDate(d.getDate() - 60);
+  const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const map = {};
+  db.roleChecks.forEach((c) => {
+    if (c.classroomId === cls.id && c.date >= from) (map[c.date] ||= {})[c.studentId] = c.status;
+  });
+  return { recentRoleChecks: map, roleCheckFrom: from };
+}

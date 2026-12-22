@@ -29,6 +29,8 @@ const adv = require('./public/js/advancedFeatures.js');
 const cf = require('./public/js/classFeatures.js');
 const rw = require('./public/js/roleWork.js');
 const asg = require('./public/js/assignments.js');
+const dm = require('./public/js/dailyMath.js');
+const rec = require('./public/js/recurringTasks.js');
 const audit = require('./public/js/auditLog.js');
 const pay = require('./public/js/payroll.js');
 const qp = require('./public/js/quickPresets.js');
@@ -39,12 +41,21 @@ const PUBLIC_DIR = path.join(__dirname, 'public');
 const store = new Store();
 adv.ensureAdvancedTables(store.db);
 asg.ensureAssignmentTables(store.db);
+dm.ensureDailyMathTables(store.db);
+rec.ensureRecurringTable(store.db);
 audit.ensureAuditTable(store.db);
 if (adv.seedShopSections(store.db, genId)) store.save(); // 예전 학급에 칭호샵·매점 기본 상품 채우기
 if (adv.seedAvatarCatalog(store.db, genId)) store.save(); // 예전 학급 꾸미기 가게에 새 아이템 채우기
 // 예시 학급: 저학년(with-1-1)·고학년(with-5-1)을 한 번만 추가 (첫 화면 '예시 화면 둘러보기'용)
 if (require('./public/js/demoClasses.js').ensureDemoBandClasses(store.db, { genId, secret: (pin) => ({ passwordHash: hashSecret(pin) }) })) store.save();
 // Phase 3 공통 규칙(advancedFeatures.js)이 위드 거래를 기록할 때 쓰는 도구
+// 화면을 열 때: 오늘의 일일수학·주기적 과제가 아직 없으면 만들어요
+function refreshDailyTasks(classroom) {
+  const math = dm.refreshDailyMath(store.db, genId, classroom);
+  const tasks = rec.refreshRecurring(store.db, genId, classroom);
+  if (math || tasks) store.save();
+}
+
 const advCtx = {
   genId,
   addTx: (...args) => store.addTransaction(...args),
@@ -645,6 +656,7 @@ async function handleApi(req, res, urlObj) {
     const classroom = getOwnedClassroom(auth.teacher, match[1]);
     if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
 
+    refreshDailyTasks(classroom);
     const today = todayLocal();
     const students = store.db.students
       .filter((s) => s.classroomId === classroom.id)
@@ -678,6 +690,7 @@ async function handleApi(req, res, urlObj) {
       students,
       roles: rw.describeRoles(roles),
       todayRoleChecks,
+      ...pay.recentRoleChecks(store.db, classroom, today),
       roleReports: rw.recentRoleReports(store.db, classroom.id),
       titleProposals: rw.describeTitleProposals(
         store.db,
@@ -685,6 +698,8 @@ async function handleApi(req, res, urlObj) {
       ).slice(0, 40),
       roleWork: { ...rw.roleWorkSettings(classroom), ...asg.paymasterSettings(classroom) },
       assignments: asg.teacherAssignmentsView(store.db, classroom),
+      recurringTasks: rec.recurringView(store.db, classroom),
+      dailyMath: dm.teacherDailyMathView(store.db, classroom),
       quickPresets: qp.quickPresetsOf(classroom),
       payroll: pay.payrollSettings(classroom),
       shopItems,
@@ -1276,6 +1291,54 @@ async function handleApi(req, res, urlObj) {
     return sendJson(res, 200, results);
   }
 
+  // --- v1.7: 주기적 과제 (recurringTasks.js) · 일일수학 (dailyMath.js) ---
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/recurring-tasks$/);
+  if (method === 'POST' && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const task = rec.createRecurring(store.db, genId, classroom, await readBody(req));
+    rec.refreshRecurring(store.db, genId, classroom);
+    store.save();
+    broadcast(classroom.id, 'tasks_updated');
+    return sendJson(res, 201, { task });
+  }
+
+  match = pathname.match(/^\/api\/teacher\/recurring-tasks\/([^/]+)$/);
+  if ((method === 'PATCH' || method === 'DELETE') && match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const task = store.db.recurringTasks.find((x) => x.id === match[1] && !x.deleted);
+    const classroom = task && getOwnedClassroom(auth.teacher, task.classroomId);
+    if (!classroom) return sendJson(res, 404, { error: '과제를 찾을 수 없습니다.' });
+    if (method === 'PATCH') rec.patchRecurring(store.db, task, await readBody(req));
+    else rec.deleteRecurring(store.db, task);
+    rec.refreshRecurring(store.db, genId, classroom);
+    store.save();
+    broadcast(classroom.id, 'tasks_updated');
+    return sendJson(res, 200, { task });
+  }
+
+  match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/daily-math(?:\/(generate|questions)(?:\/([^/]+))?)?$/);
+  if (match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const body = method === 'DELETE' ? {} : await readBody(req);
+    if (method === 'PATCH' && !match[2]) {
+      dm.applyDailyMathSettings(store.db, classroom, body);
+      dm.refreshDailyMath(store.db, genId, classroom);
+    } else if (method === 'POST' && match[2] === 'generate') dm.generateSet(store.db, genId, classroom);
+    else if (method === 'POST' && match[2] === 'questions' && !match[3]) dm.addQuestion(store.db, genId, classroom, body);
+    else if (method === 'DELETE' && match[2] === 'questions' && match[3]) dm.deleteQuestion(store.db, advCtx, classroom, match[3]);
+    else return sendJson(res, 404, { error: '요청을 찾을 수 없습니다.' });
+    store.save();
+    broadcast(classroom.id, 'tasks_updated');
+    return sendJson(res, 200, { dailyMath: dm.teacherDailyMathView(store.db, classroom) });
+  }
+
   match = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/audit$/);
   if (method === 'GET' && match) {
     const auth = requireTeacher(req, res);
@@ -1452,6 +1515,7 @@ async function handleApi(req, res, urlObj) {
     const auth = requireStudent(req, res);
     if (!auth) return;
     const { student, classroom } = auth;
+    refreshDailyTasks(classroom);
     const today = todayLocal();
     const rawRole = store.db.roles.find((r) => r.id === student.roleId && r.isActive) || null;
     const role = rawRole ? rw.describeRoles([rawRole])[0] : null;
@@ -1504,6 +1568,7 @@ async function handleApi(req, res, urlObj) {
       todayCheck,
       work: rw.buildWorkView(store.db, classroom, student, today),
       assignments: asg.studentAssignmentsView(store.db, classroom, student),
+      dailyMath: dm.studentDailyMathView(store.db, classroom, student),
       titleProposals: store.db.titleProposals
         .filter((p) => p.studentId === student.id && p.status !== 'cancelled')
         .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
@@ -1565,6 +1630,16 @@ async function handleApi(req, res, urlObj) {
     broadcast(auth.classroom.id, 'tasks_updated');
     broadcast(auth.classroom.id, 'economy_updated');
     return sendJson(res, 200, { submission: r.submission });
+  }
+
+  if (method === 'POST' && pathname === '/api/student/daily-math/submit') {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const result = dm.submitDailyMath(store.db, advCtx, auth.classroom, auth.student, await readBody(req));
+    store.save();
+    broadcast(auth.classroom.id, 'tasks_updated');
+    if (result.rewarded) broadcast(auth.classroom.id, 'economy_updated');
+    return sendJson(res, 200, { ...result, dailyMath: dm.studentDailyMathView(store.db, auth.classroom, auth.student) });
   }
 
   match = pathname.match(/^\/api\/student\/assignments\/([^/]+)\/submit$/);
