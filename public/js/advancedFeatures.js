@@ -149,7 +149,13 @@ export function seedAvatarCatalog(db, genId) {
       if (i.classroomId !== cls.id || i.category !== 'avatar') return;
       const a = findAvatarItem(i.avatarItemId);
       if (a) Object.assign(i, { name: a.name, icon: a.icon, description: a.description, avatarSlot: a.slot });
-      else i.isActive = false;
+      else {
+        i.isActive = false;
+        // 이제 없는 상품을 기다리던 신청은 거절로 정리해요 (위드는 승인할 때 빠지므로 잃는 것이 없어요)
+        (db.purchases || []).forEach((p) => {
+          if (p.itemId === i.id && p.status === 'pending') p.status = 'rejected';
+        });
+      }
     });
     const have = new Set(db.shopItems.filter((i) => i.classroomId === cls.id && i.category === 'avatar').map((i) => i.avatarItemId));
     AVATAR_ITEMS.forEach((a) => {

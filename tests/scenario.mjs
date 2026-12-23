@@ -319,11 +319,11 @@ export async function runScenario(call, label) {
   r = await call('POST', '/api/student/title-proposals', { label: '꺼진 제안' }, S1);
   ok(r.s === 403, '선생님이 칭호 제안을 끄면 거절', r.s);
 
-  // --- v1.5: 꾸미기 가게 아이템 확장 (머리·얼굴·펫·배경) ---
+  // --- v1.5: 꾸미기 가게 아이템 확장 (머리·얼굴·배경) ---
   home = (await call('GET', '/api/student/home', null, S1)).j;
   const avItems = home.shopItems.filter((i) => i.category === 'avatar');
   ok(avItems.length >= 70, `예전 학급 꾸미기 가게에도 새 아이템 채워짐 (${avItems.length}개)`);
-  ok(['hat', 'face', 'pet', 'bg'].every((sl) => avItems.some((i) => i.avatarSlot === sl)), '머리·얼굴·펫·배경 아이템 모두 있음');
+  ok(['hat', 'face', 'bg'].every((sl) => avItems.some((i) => i.avatarSlot === sl)) && !avItems.some((i) => i.avatarSlot === 'pet'), '머리·얼굴·배경 아이템은 있고 펫은 없음');
   await call('POST', `/api/teacher/classrooms/${cid}/manual-reward`, { studentIds: [st[0].id], moneyAmount: 500, reason: '꾸미기 시험' }, T);
   const sun = avItems.find((i) => i.avatarItemId === 'sunglasses');
   r = await call('POST', '/api/student/purchases', { itemId: sun.id }, S1);
@@ -334,7 +334,7 @@ export async function runScenario(call, label) {
   r = await call('POST', '/api/student/avatar', { hat: 'sunglasses' }, S1);
   ok(r.j.student.avatar.hat !== 'sunglasses', '얼굴 장식을 머리 칸에는 못 씀');
   r = await call('POST', '/api/student/avatar', { pet: 'dragon' }, S1);
-  ok(r.j.student.avatar.pet !== 'dragon', '안 산 펫은 못 씀');
+  ok(!r.j.student.avatar.pet, '없앤 펫은 못 씀');
   r = await call('POST', '/api/student/avatar', { face: null }, S1);
   ok(r.j.student.avatar.face === null, '얼굴 장식 벗기');
   // --- v2.0: 그림 캐릭터 (머리·표정·옷·모자·신발을 위드로 구매) ---
@@ -353,14 +353,14 @@ export async function runScenario(call, label) {
   const base = r.j.student.avatar;
   ok(base.hair === 'hair_basic' && base.top === 'top_tee' && base.bottom === 'bottom_shorts' && base.shoes === null && base.bg === 'cream', '벗으면 기본 모습으로');
 
-  const dragon = avItems.find((i) => i.avatarItemId === 'dragon');
-  await call('DELETE', `/api/teacher/shop-items/${dragon.id}`, null, T);
+  const gold = avItems.find((i) => i.avatarItemId === 'gold');
+  await call('DELETE', `/api/teacher/shop-items/${gold.id}`, null, T);
   r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { category: 'avatar', avatarItemId: 'sunglasses' }, T);
   ok(r.s === 409, '이미 진열된 꾸미기 아이템은 중복 진열 불가', r.s);
   r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { category: 'avatar', avatarItemId: 'laser_sword' }, T);
   ok(r.s === 400, '목록에 없는 꾸미기 아이템은 진열 불가', r.s);
-  r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { category: 'avatar', avatarItemId: 'dragon', price: 500 }, T);
-  ok((r.s === 200 || r.s === 201) && r.j.item.price === 500 && r.j.item.avatarSlot === 'pet', '지운 꾸미기 아이템을 새 가격으로 다시 진열', r.s);
+  r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { category: 'avatar', avatarItemId: 'gold', price: 500 }, T);
+  ok((r.s === 200 || r.s === 201) && r.j.item.price === 500 && r.j.item.avatarSlot === 'bg', '지운 꾸미기 아이템을 새 가격으로 다시 진열', r.s);
 
   // --- v1.5: 과제 · 위드 지급 담당(1인1역) · 감사 로그 ---
   r = await call('POST', `/api/teacher/classrooms/${cid}/assignments`, { title: '수학 익힘책 12쪽', description: '풀고 사진 대신 한 줄 소감', dueDate: '2099-01-01', rewardWid: 20, rewardXp: 5 }, T);

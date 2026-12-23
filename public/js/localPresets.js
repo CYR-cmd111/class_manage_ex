@@ -294,7 +294,6 @@ export const AVATAR_SLOTS = [
   { id: 'shoes', label: '신발' },
   { id: 'hat', label: '모자' },
   { id: 'face', label: '얼굴 장식' },
-  { id: 'pet', label: '펫' },
   { id: 'bg', label: '배경', free: [{ id: 'cream', name: '크림 배경', icon: '🥛' }] },
 ];
 
@@ -311,7 +310,6 @@ export const AVATAR_KINDS = [
   { id: 'hat', slot: 'hat', label: '모자', icon: '🧢' },
   { id: 'shoes', slot: 'shoes', label: '신발', icon: '👟' },
   { id: 'face', slot: 'face', label: '얼굴 장식', icon: '👓' },
-  { id: 'pet', slot: 'pet', label: '펫', icon: '🐾' },
   { id: 'bg', slot: 'bg', label: '배경', icon: '🖼️' },
 ];
 
@@ -381,6 +379,11 @@ export const AVATAR_ITEMS = [
   { id: 'top_mint', slot: 'top', kind: 'shortsleeve', name: '민트 반팔', icon: '👕', price: 60, description: '시원한 민트색 반팔 티' },
   { id: 'top_heart', slot: 'top', kind: 'shortsleeve', name: '픽셀 하트 반팔', icon: '💜', price: 70, description: '가운데 하트가 톡 박힌 보라색 티' },
   { id: 'top_baseball', slot: 'top', kind: 'shortsleeve', name: '야구 반팔', icon: '⚾', price: 90, description: '줄무늬가 멋진 야구 유니폼' },
+  { id: 'top_stripe', slot: 'top', kind: 'shortsleeve', name: '하늘 줄무늬 반팔', icon: '🌊', price: 70, description: '파도처럼 시원한 줄무늬 티' },
+  { id: 'top_bear', slot: 'top', kind: 'shortsleeve', name: '아기 곰 반팔', icon: '🧸', price: 80, description: '아기 곰이 빙그레 웃는 티' },
+  { id: 'top_raglan', slot: 'top', kind: 'shortsleeve', name: '산호색 소매 반팔', icon: '🪸', price: 70, description: '소매만 산호색인 산뜻한 티' },
+  { id: 'top_polo', slot: 'top', kind: 'shortsleeve', name: '연두 깃 반팔', icon: '🍏', price: 80, description: '깃과 단추가 단정한 티' },
+  { id: 'top_sailor', slot: 'top', kind: 'shortsleeve', name: '세일러 반팔', icon: '⚓', price: 100, description: '하늘색 리본을 맨 바다 느낌 옷' },
   // 긴팔
   { id: 'top_hoodie', slot: 'top', kind: 'longsleeve', name: '노란 후드티', icon: '💛', price: 100, description: '병아리처럼 포근한 후드티' },
   { id: 'top_ziphood', slot: 'top', kind: 'longsleeve', name: '초록 후드집업', icon: '💚', price: 120, description: '지퍼로 여닫는 초록 후드집업' },
@@ -390,11 +393,21 @@ export const AVATAR_ITEMS = [
   { id: 'bottom_track_shorts', slot: 'bottom', kind: 'shortpants', name: '운동 반바지', icon: '🏃', price: 60, description: '체육 시간에 딱 맞는 반바지' },
   { id: 'bottom_blackdenim', slot: 'bottom', kind: 'shortpants', name: '먹색 청반바지', icon: '🩳', price: 70, description: '어디에나 어울리는 청반바지' },
   { id: 'bottom_cargo_shorts', slot: 'bottom', kind: 'shortpants', name: '크림 주머니 반바지', icon: '🎒', price: 80, description: '주머니가 큼직한 반바지' },
+  { id: 'bottom_s_lemon', slot: 'bottom', kind: 'shortpants', name: '레몬 반바지', icon: '🍋', price: 60, description: '상큼한 레몬색 끈 반바지' },
+  { id: 'bottom_s_sky', slot: 'bottom', kind: 'shortpants', name: '하늘 줄무늬 반바지', icon: '🎐', price: 70, description: '바람이 솔솔 통하는 줄무늬 반바지' },
+  { id: 'bottom_s_foldjean', slot: 'bottom', kind: 'shortpants', name: '접은 청반바지', icon: '👖', price: 80, description: '밑단을 접어 입은 청반바지' },
+  { id: 'bottom_s_plaid', slot: 'bottom', kind: 'shortpants', name: '갈색 체크 반바지', icon: '🍫', price: 80, description: '초콜릿 같은 체크무늬 반바지' },
+  { id: 'bottom_s_khaki', slot: 'bottom', kind: 'shortpants', name: '카키 주머니 반바지', icon: '🌿', price: 80, description: '탐험 갈 때 입는 반바지' },
   // 긴바지
   { id: 'bottom_track', slot: 'bottom', kind: 'longpants', name: '남색 운동복 바지', icon: '👟', price: 80, description: '흰 줄이 들어간 편한 바지' },
   { id: 'bottom_rollup', slot: 'bottom', kind: 'longpants', name: '접은 청바지', icon: '👖', price: 90, description: '밑단을 접어 입은 청바지' },
   { id: 'bottom_jeans', slot: 'bottom', kind: 'longpants', name: '통 넓은 청바지', icon: '💙', price: 100, description: '통이 넓어 편한 청바지' },
   { id: 'bottom_cargo', slot: 'bottom', kind: 'longpants', name: '회색 주머니 바지', icon: '🧭', price: 110, description: '탐험을 떠나고 싶은 바지' },
+  { id: 'bottom_l_jogger', slot: 'bottom', kind: 'longpants', name: '먹색 조거 바지', icon: '🏃', price: 90, description: '발목을 모아 주는 편한 바지' },
+  { id: 'bottom_l_navy', slot: 'bottom', kind: 'longpants', name: '남색 긴바지', icon: '🌌', price: 90, description: '어떤 옷에도 어울리는 바지' },
+  { id: 'bottom_l_chino', slot: 'bottom', kind: 'longpants', name: '베이지 접은 바지', icon: '🥖', price: 100, description: '밑단을 접은 단정한 바지' },
+  { id: 'bottom_l_corduroy', slot: 'bottom', kind: 'longpants', name: '갈색 골덴 바지', icon: '🌰', price: 100, description: '골이 진 따뜻한 바지' },
+  { id: 'bottom_l_overall', slot: 'bottom', kind: 'longpants', name: '청 멜빵바지', icon: '🧑‍🌾', price: 150, description: '어깨끈을 멘 귀여운 멜빵바지' },
   // 치마
   { id: 'bottom_sk_navy', slot: 'bottom', kind: 'skirt', name: '남색 주머니 치마', icon: '🫐', price: 80, description: '앞주머니가 귀여운 치마' },
   { id: 'bottom_sk_denim', slot: 'bottom', kind: 'skirt', name: '주름 청치마', icon: '👗', price: 80, description: '주름이 잡힌 청치마' },
@@ -442,20 +455,6 @@ export const AVATAR_ITEMS = [
   { id: 'sunglasses', slot: 'face', name: '선글라스', icon: '🕶️', price: 90, description: '햇빛도 문제없는 멋진 선글라스' },
   { id: 'heart_glasses', slot: 'face', name: '하트 안경', icon: '💖', price: 110, description: '사랑이 넘치는 하트 모양 안경' },
   { id: 'star_glasses', slot: 'face', name: '별 안경', icon: '⭐', price: 110, description: '무대 위 스타처럼 반짝이는 안경' },
-  // 함께하는 펫
-  { id: 'chick_pet', slot: 'pet', name: '삐약이 펫', icon: '🐥', price: 100, description: '졸졸 따라오는 노란 병아리' },
-  { id: 'butterfly', slot: 'pet', name: '나비 펫', icon: '🦋', price: 100, description: '팔랑팔랑 곁을 맴도는 나비' },
-  { id: 'hamster', slot: 'pet', name: '햄스터 펫', icon: '🐹', price: 120, description: '볼이 통통한 햄스터 친구' },
-  { id: 'turtle', slot: 'pet', name: '거북이 펫', icon: '🐢', price: 120, description: '느려도 끝까지 가는 거북이' },
-  { id: 'bear', slot: 'pet', name: '아기 곰 펫', icon: '🧸', price: 140, description: '옆을 지켜주는 포근한 곰 친구' },
-  { id: 'kitty', slot: 'pet', name: '아기 고양이 펫', icon: '🐱', price: 140, description: '야옹! 새침한 아기 고양이' },
-  { id: 'puppy', slot: 'pet', name: '강아지 펫', icon: '🐶', price: 140, description: '꼬리를 흔드는 다정한 강아지' },
-  { id: 'octopus', slot: 'pet', name: '문어 펫', icon: '🐙', price: 150, description: '다리가 여덟 개라 뭐든 척척' },
-  { id: 'bunny', slot: 'pet', name: '별빛 토끼 펫', icon: '🐰', price: 160, description: '통통 튀는 귀여운 토끼 친구' },
-  { id: 'penguin', slot: 'pet', name: '펭귄 펫', icon: '🐧', price: 160, description: '뒤뚱뒤뚱 남극에서 온 친구' },
-  { id: 'dino', slot: 'pet', name: '아기 공룡 펫', icon: '🦖', price: 220, description: '크앙! 용감한 아기 공룡' },
-  { id: 'unicorn', slot: 'pet', name: '유니콘 펫', icon: '🦄', price: 300, description: '무지갯빛 갈기의 전설 속 친구' },
-  { id: 'dragon', slot: 'pet', name: '아기 용 펫', icon: '🐉', price: 350, description: '마을을 지키는 아기 용' },
   // 배경 (크림 배경은 처음부터 무료)
   { id: 'sky', slot: 'bg', name: '뭉게구름 하늘', icon: '☁️', price: 110, description: '파란 하늘에 뭉게구름이 둥실' },
   { id: 'mint', slot: 'bg', name: '민트 숲 배경', icon: '🌿', price: 110, description: '상쾌한 연두빛 숲속 마을 배경' },
@@ -472,7 +471,7 @@ export const AVATAR_ITEMS = [
 ];
 
 // 꾸미기 아이템이 늘어나면 이 숫자를 올려 주세요: 예전 학급 가게에도 새 아이템이 한 번 채워져요
-export const AVATAR_CATALOG_VERSION = 4;
+export const AVATAR_CATALOG_VERSION = 5;
 
 export function findAvatarItem(id) {
   return AVATAR_ITEMS.find((a) => a.id === id) || null;
@@ -525,7 +524,7 @@ export const SHOP_SECTIONS = [
   { id: 'title', label: '칭호샵', icon: '🏷️', categories: ['title'], desc: '위드로 특별한 칭호를 사서 내 이름 위에 달아요.' },
   { id: 'coupon', label: '쿠폰샵', icon: '🎟️', categories: ['coupon', 'privilege'], desc: '자유시간·자리 선택처럼 우리 반에서 쓰는 쿠폰과 특별권' },
   { id: 'snack', label: '매점', icon: '🍬', categories: ['snack'], desc: '간식·학용품을 사면 선생님이 직접 건네줘요.' },
-  { id: 'avatar', label: '꾸미기 가게', icon: '👒', categories: ['avatar'], desc: '머리·표정·옷·모자·신발부터 펫과 배경까지' },
+  { id: 'avatar', label: '꾸미기 가게', icon: '👒', categories: ['avatar'], desc: '머리·표정·옷·모자·신발부터 얼굴 장식과 배경까지' },
 ];
 
 export const SHOP_CATEGORIES = ['title', 'coupon', 'privilege', 'snack', 'avatar'];

@@ -121,7 +121,7 @@ failed += await runScenario(localCall, '브라우저 단독 방식 (Live Server)
 {
   const load = (f) => import(pathToFileURL(path.join(ROOT, 'public/js', f)).href);
   const p = await load('localPresets.js');
-  const { renderAvatarFull, renderAvatarSvg } = await load('avatars.js');
+  const { renderAvatarFull, renderAvatarSvg, renderAvatarItem } = await load('avatars.js');
   const all = [...p.AVATAR_ITEMS, ...p.AVATAR_SLOTS.flatMap((s) => (s.free || []).map((f) => ({ ...f, slot: s.id })))];
   const seen = new Set();
   const fail = (msg) => {
@@ -143,6 +143,8 @@ failed += await runScenario(localCall, '브라우저 단독 방식 (Live Server)
   for (const name of Object.keys(ART)) if (!existsSync(path.join(ROOT, 'public/img/avatar', `${name}.webp`))) fail(`그림 파일이 없어요: ${name}`);
   for (const a of p.AVATAR_ITEMS) {
     const kind = p.AVATAR_KINDS.find((k) => k.id === p.avatarKindOf(a.id));
+    const pic = renderAvatarItem(a.id);
+    if (!pic || /undefined|NaN|Infinity/.test(pic) || [...pic.matchAll(/avatar\/(i_\w+\.webp)/g)].some((m) => !existsSync(path.join(ROOT, 'public/img/avatar', m[1])))) fail(`가게 목록 그림이 없어요: ${a.id}`);
     if (kind?.slot !== a.slot) fail(`종류가 잘못된 꾸미기 아이템이에요: ${a.id}`);
   }
   // 예전 가게: 없어진 상품은 내리고, 그림이 바뀐 상품은 가격만 지키고, 지운 상품은 그대로 둠

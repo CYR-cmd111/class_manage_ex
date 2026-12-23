@@ -1,20 +1,19 @@
 // 학생 포털: 나의 위드 빌리지 (홈+감정일기, 내 통장/은행, 상점, 감정 캘린더, 내 성장/아바타)
 
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents } from './api.js';
-import { renderAvatarSvg, renderAvatarFull, renderAvatarPreview, renderVillageTree, renderWithCoin } from './avatars.js';
-import { renderWardrobe, bindWardrobe, tryOnItem } from './wardrobe.js';
+import { renderAvatarSvg, renderAvatarFull, renderVillageTree, renderWithCoin } from './avatars.js';
+import { renderWardrobe, bindWardrobe, renderAvatarShop } from './wardrobe.js';
 import { showToast, openModal, closeModal, showLevelUpModal, setGradeBandTheme, txTypeLabel } from './components.js';
 import { renderWork, workTabBadge, renderTitleProposalBox, bindStudentWork } from './studentWork.js';
 import { renderVillageTab, renderVillageHomeCard, villageTabBadge, bindVillage, renderGlassHint, updateGlassHint, askForMore } from './studentVillage.js';
 import { renderStudentTasks, bindStudentTasks, tasksTabBadge } from './studentTasks.js';
-import { SHOP_SECTIONS, AVATAR_KINDS, avatarKindOf, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
+import { SHOP_SECTIONS, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
 
 let sState = {
   presets: null,
   home: null,
   tab: 'home', // home | wallet | shop | calendar | growth
   shopFilter: 'title', // 칭호샵 | 쿠폰샵 | 매점 | 꾸미기 가게 (SHOP_SECTIONS의 id)
-  avatarSlotFilter: 'all', // 꾸미기 가게 안에서: all 또는 AVATAR_KINDS의 id
   selectedEmotions: [],
   intensity: 2,
   diaryContent: '',
@@ -334,7 +333,7 @@ function renderHome(preset, terms) {
           <button type="button" class="card text-center" style="cursor:pointer;" data-quick-tab="growth">
             <div style="font-size:2rem;">🧸</div>
             <div class="font-bold mt-1">아바타 꾸미기</div>
-            <div class="small text-muted">모자·펫·칭호 장착하기</div>
+            <div class="small text-muted">머리·옷·모자·칭호 바꾸기</div>
           </button>
         </div>
       </div>
@@ -486,13 +485,10 @@ function renderCredit() {
 
 function renderShop(preset, terms) {
   const { student, shopItems, purchases } = sState.home;
-  const owned = new Set(student.ownedAvatarItems || []);
   const ownedTitles = new Set((student.ownedTitles || []).map((t) => t.id));
   const section = SHOP_SECTIONS.find((x) => x.id === sState.shopFilter) || SHOP_SECTIONS[0];
-  const slotFilter = section.id === 'avatar' ? sState.avatarSlotFilter : 'all';
-  const items = shopItems
-    .filter((i) => section.categories.includes(i.category))
-    .filter((i) => slotFilter === 'all' || avatarKindOf(i.avatarItemId) === slotFilter);
+  const isAvatarShop = section.id === 'avatar';
+  const items = shopItems.filter((i) => section.categories.includes(i.category));
   const pendingIds = new Set(purchases.filter((p) => p.status === 'pending').map((p) => p.itemId));
 
   return `
@@ -505,36 +501,20 @@ function renderShop(preset, terms) {
       <span class="pill pill-butter">${renderWithCoin(18)} 쓸 수 있는 위드: ${formatNum(student.balance)}</span>
     </div>
     <p class="small text-muted" style="margin:0 0 14px;">${section.icon} ${esc(section.desc)}</p>
-    ${
-      section.id === 'avatar'
-        ? `<div class="flex-wrap mb-3" style="gap:6px;">
-            ${[{ id: 'all', label: '전체', icon: '🛍️' }, ...AVATAR_KINDS]
-              .map((sl) => `<button class="btn btn-sm ${slotFilter === sl.id ? 'btn-lavender' : 'btn-ghost'}" data-avatar-slot-filter="${sl.id}">${sl.icon} ${esc(sl.label)}</button>`)
-              .join('')}
-            <span class="small text-soft" style="align-self:center;">그림은 내 캐릭터가 입어 본 모습이에요</span>
-          </div>`
-        : ''
-    }
-
+    ${isAvatarShop ? renderAvatarShop(sState.home) : `
     <div class="shop-grid mb-3">
       ${items.length ? '' : '<p class="text-muted small">아직 이 가게에 상품이 없어요.</p>'}
       ${items
         .map((i) => {
           const isOwned =
-            (i.category === 'avatar' && i.avatarItemId && owned.has(i.avatarItemId)) ||
-            (i.category === 'title' && ownedTitles.has(shopTitleId(i.id)));
-          const isWaiting = (i.category === 'avatar' || i.category === 'title') && pendingIds.has(i.id);
+            i.category === 'title' && ownedTitles.has(shopTitleId(i.id));
+          const isWaiting = i.category === 'title' && pendingIds.has(i.id);
           const cantAfford = student.balance < i.price;
           const soldOut = i.stock <= 0;
           return `
           <div class="shop-card">
             <div class="flex-between">
-              ${
-                i.category === 'avatar' && i.avatarSlot
-                  ? renderAvatarPreview({ ...student.avatar, [i.avatarSlot]: i.avatarItemId }, i.avatarSlot, 72)
-                  : `<div class="shop-icon">${esc(i.icon)}</div>`
-              }
-              ${i.category === 'avatar' && i.avatarItemId ? `<button type="button" class="btn btn-ghost btn-sm" data-try-item="${esc(i.avatarItemId)}">👗 입어 보기</button>` : ''}
+              <div class="shop-icon">${esc(i.icon)}</div>
               ${i.category === 'snack' ? `<span class="pill ${soldOut ? 'pill-rose' : 'pill-peach'}">${soldOut ? '다 떨어짐' : `남은 개수 ${i.stock}`}</span>` : ''}
               ${i.category === 'privilege' ? '<span class="pill pill-butter">특별권</span>' : ''}
             </div>
@@ -558,7 +538,7 @@ function renderShop(preset, terms) {
         `;
         })
         .join('')}
-    </div>
+    </div>`}
 
     ${section.id === 'title' ? renderTitleProposalBox(sState.home) : ''}
 
@@ -865,20 +845,6 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
     btn.addEventListener('click', () => {
       sState.shopFilter = btn.getAttribute('data-shop-filter');
       repaint();
-    });
-  });
-  container.querySelectorAll('[data-avatar-slot-filter]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      sState.avatarSlotFilter = btn.getAttribute('data-avatar-slot-filter');
-      repaint();
-    });
-  });
-  container.querySelectorAll('[data-try-item]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      tryOnItem(sState.home.student, btn.getAttribute('data-try-item'));
-      sState.tab = 'growth';
-      repaint();
-      container.querySelector('#wardrobe')?.scrollIntoView({ block: 'start' });
     });
   });
   container.querySelectorAll('[data-buy-item]').forEach((btn) => {

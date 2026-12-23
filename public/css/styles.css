@@ -1462,6 +1462,7 @@ button.quest-row:not([disabled]):hover { filter: brightness(0.97); }
 .wd-tile:hover { border-color: var(--border-strong); }
 .wd-tile:focus-visible { outline: 3px solid var(--lavender-dark); outline-offset: 1px; }
 .wd-tile.is-on { border-color: var(--lavender-dark); }
+.wv-item { background: #fff; border-radius: 14px; overflow: hidden; flex-shrink: 0; }
 .wd-name { font-size: 0.82rem; font-weight: 800; text-align: center; }
 .wd-tag { font-size: 0.72rem; color: var(--text-muted); }
 @media (max-width: 760px) {

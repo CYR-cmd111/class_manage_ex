@@ -1,4 +1,4 @@
-import { normalizeAvatar } from './localPresets.js';
+import { normalizeAvatar, findAvatarItem } from './localPresets.js';
 import { ART } from './avatarArt.js';
 // 위드 빌리지 — 귀여운 파스텔 인라인 SVG 마을/캐릭터/나무/화폐 에셋
 
@@ -286,23 +286,6 @@ const FACE_SVG = {
       <polygon points="${starPoints(72, 46, 5.5, 2.4)}" fill="#FFE28A" stroke="#E0A128" stroke-width="1.2" stroke-linejoin="round"/>`,
 };
 
-// 펫은 오른쪽 아래에 이모지로 그려요
-const PET_EMOJI = {
-  bear: '🧸',
-  bunny: '🐰',
-  kitty: '🐱',
-  puppy: '🐶',
-  chick_pet: '🐥',
-  hamster: '🐹',
-  turtle: '🐢',
-  butterfly: '🦋',
-  octopus: '🐙',
-  penguin: '🐧',
-  dino: '🦖',
-  unicorn: '🦄',
-  dragon: '🐉',
-};
-
 // 배경 무늬가 화면 아래(물결·눈밭·무지개)에 붙는지
 const BG_GROUND = new Set(['ocean', 'snow', 'rainbow']);
 // 몸 전체가 보여야 알아볼 수 있는 칸
@@ -337,8 +320,10 @@ const HAT_ART = {
   hat_cord: ['hat_cord', 490],
 };
 // 긴팔은 소매 끝에 맞춰 손 위치를 옮겨요: [옆으로 벌리는 배율, 아래로 내리는 양]
-const LONG_SLEEVES = { top_varsity: [1.03, 62], top_ziphood: [1.03, 62], top_fleece: [1.03, 58], top_hoodie: [1.05, 5] };
-const LONG_PANTS = new Set(['bottom_jeans', 'bottom_cargo', 'bottom_track', 'bottom_rollup']);
+const LONG_SLEEVES = { top_varsity: [1.05, 5], top_ziphood: [1.05, 5], top_fleece: [1.05, 5], top_hoodie: [1.05, 5] };
+const LONG_PANTS = new Set(['bottom_jeans', 'bottom_cargo', 'bottom_track', 'bottom_rollup', 'bottom_l_jogger', 'bottom_l_navy', 'bottom_l_chino', 'bottom_l_corduroy', 'bottom_l_overall']);
+// 멜빵은 윗옷 위로 올라와요. 앞을 여미는 점퍼를 입으면 점퍼 안으로 들어가요
+const JACKETS = new Set(['top_varsity', 'top_ziphood', 'top_fleece']);
 // 직접 그린 머리 장식을 새 얼굴에 맞추는 값: [가로 배율, 세로 배율, 그림 속 높이, 캐릭터에서의 높이]
 const HAT_FIT = {
   crown: [10, 10, 30, 300],
@@ -361,7 +346,7 @@ function drawPerson(a) {
   // 묶은 머리는 모자를 쓰면 모자 아래에서 나오는 그림으로 바꿔요
   const hairFront = hatPic && ART[`${a.hair}_h`] ? `${a.hair}_h` : a.hair;
   const hairClip = hairFront === 'hair_pony_h' ? 0 : hairFrom;
-  const legFrom = LONG_PANTS.has(a.bottom) ? 1300 : 0;
+  const legFrom = LONG_PANTS.has(a.bottom) ? 1345 : 0;
   const sleeve = LONG_SLEEVES[a.top];
   return [
     piece(`${a.hair}_b`, hairFrom),
@@ -369,6 +354,7 @@ function drawPerson(a) {
     piece(a.bottom),
     sleeve ? `<g transform="translate(${(CX * (1 - sleeve[0])).toFixed(1)} ${sleeve[1]}) scale(${sleeve[0]} 1)">${piece(skin('hands'))}</g>${piece(skin('torso'))}` : piece(skin('body')),
     piece(a.top),
+    JACKETS.has(a.top) ? '' : piece(`${a.bottom}_f`),
     piece(skin('head')),
     piece(a.eyes),
     piece(hairFront, hairClip),
@@ -385,7 +371,6 @@ export function renderAvatarSvg(avatar, size = 80) {
     <svg viewBox="0 0 100 100" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;">
       ${BG_DECO[a.bg] || ''}
       <svg width="100" height="100" viewBox="${CX - 475} 40 950 950">${drawPerson(a)}</svg>
-      ${PET_EMOJI[a.pet] ? `<text x="75" y="95" font-size="22">${PET_EMOJI[a.pet]}</text>` : ''}
     </svg>`);
 }
 
@@ -400,11 +385,59 @@ export function renderAvatarFull(avatar, height = 240) {
       ${deco}
       <ellipse cx="50" cy="177" rx="32" ry="4.5" fill="#5B463C" opacity="0.16"/>
       <svg x="-25" y="-10" width="150" height="200" viewBox="${CX - 577.5} -50 1155 1540">${drawPerson(a)}</svg>
-      ${PET_EMOJI[a.pet] ? `<text x="90" y="182" font-size="30">${PET_EMOJI[a.pet]}</text>` : ''}
     </svg>`);
 }
 
 // 아이템 미리보기: 옷·신발처럼 몸에 걸치는 것은 전신으로, 나머지는 얼굴로
 export function renderAvatarPreview(avatar, slot, size = 72) {
   return FULL_BODY_SLOTS.has(slot) ? renderAvatarFull(avatar, Math.round(size * 1.33)) : renderAvatarSvg(avatar, size);
+}
+
+// ── 아이템만 보이는 그림 (가게 목록) ───────────────────────
+// 직접 그린 모자·얼굴 장식이 차지하는 자리 [x, y, 너비, 높이] (100×100 그림 기준)
+const ITEM_BOX = {
+  crown: [31, 7, 38, 24],
+  flower: [54, 14, 24, 23],
+  sprout: [33.4, 7, 33.1, 25],
+  ribbon: [51, 19, 26, 18],
+  party_hat: [35, -1.2, 30, 34.2],
+  chef_hat: [29.5, 1, 41, 33],
+  headphones: [13, 16, 74, 49],
+  santa_hat: [24, 7.5, 59.5, 29.5],
+  grad_cap: [14, 8, 72, 32.8],
+  wizard_hat: [21, 0, 58, 37],
+  halo: [30, 6.5, 40, 13],
+  round_glasses: [28.5, 44.5, 43, 19],
+  sunglasses: [26, 47, 48, 15],
+  heart_glasses: [26.9, 43.5, 46.1, 19.5],
+  star_glasses: [26.5, 42, 47, 21.9],
+  mustache: [35, 58.2, 30, 7.6],
+  bandaid: [60.6, 56.5, 21.1, 15.5],
+  blush_hearts: [24.2, 56.5, 51.7, 10.5],
+  star_sticker: [65.8, 39.5, 12.4, 11.9],
+};
+
+export function renderAvatarItem(itemId, size = 84) {
+  const item = findAvatarItem(itemId);
+  if (!item) return '';
+  if (item.slot === 'bg') return frame(size, size, itemId, `<svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden="true" style="display:block;">${BG_DECO[itemId] || ''}</svg>`);
+  let box;
+  let inner;
+  if (item.slot === 'bottom' || (item.slot === 'hair' && ART[`${itemId}_b`])) {
+    // 하의는 허리까지 온전한 그림을, 뒷머리가 있는 머리는 얼굴 자리가 빈 그림을 따로 써요
+    box = [0, 0, 100, 100];
+    inner = `<image href="${ART_BASE}i_${itemId}.webp" width="100" height="100"/>`;
+  } else if (ITEM_BOX[itemId]) {
+    box = ITEM_BOX[itemId];
+    inner = HAT_SVG[itemId] || FACE_SVG[itemId];
+  } else {
+    const names = [`${itemId}_b`, HAT_ART[itemId]?.[0] || itemId].filter((n) => ART[n]);
+    const [x0, y0] = [0, 1].map((k) => Math.min(...names.map((n) => ART[n][k])));
+    const [x1, y1] = [0, 1].map((k) => Math.max(...names.map((n) => ART[n][k] + ART[n][k + 2])));
+    box = [x0, y0, x1 - x0, y1 - y0];
+    inner = names.map((n) => piece(n)).join('');
+  }
+  const side = Math.max(box[2], box[3]) * 1.16;
+  const view = [box[0] - (side - box[2]) / 2, box[1] - (side - box[3]) / 2, side, side].map((v) => v.toFixed(1)).join(' ');
+  return `<div class="wv-item" style="width:${size}px;height:${size}px;"><svg viewBox="${view}" width="100%" height="100%" aria-hidden="true" style="display:block;">${inner}</svg></div>`;
 }
