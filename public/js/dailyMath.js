@@ -5,6 +5,7 @@
 // - 정답은 학생 화면으로 보내지 않아요. 힌트는 틀린 문제에만 보여 줘요.
 
 import { advFail, localDate } from './advancedFeatures.js';
+import { awardWild } from './village.js';
 import { ALL_UNITS, unitCatalog, unitList, makeQuestions, isCorrect } from './mathBank.js';
 
 export const MAX_MATH_QUESTIONS = 20;
@@ -136,6 +137,7 @@ export function deleteQuestion(db, ctx, cls, questionId) {
 function finishIfDone(db, ctx, cls, student, set, attempt) {
   if (attempt.completedAt || !set.questions.length || !set.questions.every((q) => attempt.answers[q.id]?.ok)) return false;
   attempt.completedAt = new Date().toISOString();
+  awardWild(db, ctx.genId, cls, student.id, `math:${student.id}:${set.date}`); // 마을 짓기 ✨
   // 같은 날 이미 보상을 받았으면(문제를 다시 뽑은 경우) 또 주지 않아요
   if (db.dailyMathAttempts.some((t) => t !== attempt && t.studentId === student.id && t.date === set.date && t.rewarded)) return true;
   const st = dailyMathSettings(cls);

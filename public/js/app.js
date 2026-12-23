@@ -1,6 +1,7 @@
 // 위드 빌리지 SPA 진입점: 랜딩, 학생 학급 입장(이름/번호+4자리 숫자 키패드), 교사 로그인/가입, 전자칠판 공개 모드
 
 import { api, esc, formatNum, setStoredToken, disconnectEvents, connectEvents } from './api.js';
+import { renderVillageScene } from './villageArt.js';
 import { renderAvatarSvg, renderVillageBannerSvg, renderVillageTree, renderWithCoin } from './avatars.js';
 import { showToast, openModal, closeModal, renderPinKeypadHtml, setGradeBandTheme } from './components.js';
 import { renderTeacherPortal } from './teacher.js';
@@ -384,6 +385,15 @@ function openPinModal(classroom, student) {
   paintModal();
 }
 
+// 전자칠판: 반 전체가 함께 지은 마을만 보여 줘요 (누가 얼마나 냈는지는 없음)
+function renderBoardVillage(v, treePct) {
+  const c = v.current;
+  const line = c
+    ? c.ready ? `${c.name} 재료가 다 모였어요! 준공식을 기다려요 🎉` : `${c.name} 짓는 중 ${c.pct}% · 🧱 ${formatNum(c.brick.have)}/${formatNum(c.need)} · 🪟 ${formatNum(c.glass.have)}/${formatNum(c.need)}`
+    : v.vote ? `다음 건물 투표 중! ${v.vote.voted}/${v.vote.total}명 참여` : '우리 반 마을을 모두 완성했어요! 🎉';
+  return `<div style="width:100%;border-radius:18px;overflow:hidden;">${renderVillageScene(v, treePct, { labels: true })}</div><p class="font-bold" style="margin:12px 0 0;font-size:1.25rem;">🏘️ ${esc(line)}</p>`;
+}
+
 async function renderBoardMode(classCode) {
   const load = async () => {
     try {
@@ -408,9 +418,10 @@ async function renderBoardMode(classCode) {
 
           <div class="grid grid-2" style="align-items:center;">
             <div class="card card-mint board-tree-stage">
-              <h2 style="margin:0 0 4px;">🌳 ${esc(b.missionTitle)}</h2>
+              ${b.village ? renderBoardVillage(b.village, treePct) : ''}
+              <h2 style="margin:${b.village ? '14px' : '0'} 0 4px;">🌳 ${esc(b.missionTitle)}</h2>
               <div class="text-muted font-bold">우리 반 누적 ${formatNum(b.totalClassXp)} / ${formatNum(b.missionGoalXp)} XP (${treePct}%)</div>
-              ${renderVillageTree(treePct, 250)}
+              ${b.village ? '' : renderVillageTree(treePct, 250)}
               <div class="progress-track" style="max-width:420px;"><div class="progress-fill" style="width:${treePct}%;"></div></div>
             </div>
 

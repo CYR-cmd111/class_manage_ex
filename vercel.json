@@ -6,7 +6,7 @@
   "outputDirectory": "public",
   "cleanUrls": false,
   "rewrites": [
-    { "source": "/:prefix(c|board)/:dir(js|css|fonts)/:path*", "destination": "/:dir/:path*" },
+    { "source": "/:prefix(c|board)/:dir(js|css|fonts|img)/:path*", "destination": "/:dir/:path*" },
     { "source": "/:prefix(c|board)/:code", "destination": "/index.html" },
     { "source": "/:page(teacher|student)", "destination": "/index.html" }
   ]

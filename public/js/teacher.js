@@ -1,9 +1,9 @@
 // 교사 관리 센터: 학급 생성(학년군 저/중/고 선택), 명부, 경제/1인1역/상점/은행, 감정일기, 설정, 백업
 
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents, triggerExportDownload } from './api.js';
-import { renderAvatarSvg, renderVillageTree, renderWithCoin } from './avatars.js';
+import { renderAvatarSvg, renderAvatarPreview, renderVillageTree, renderWithCoin } from './avatars.js';
 import { showToast, openModal, closeModal, copyText, setGradeBandTheme, txTypeLabel } from './components.js';
-import { SHOP_SECTIONS, SHOP_CATEGORY_LABELS, shopSectionOf, resolveEmotion, AVATAR_ITEMS, AVATAR_SLOTS } from './localPresets.js';
+import { SHOP_SECTIONS, SHOP_CATEGORY_LABELS, shopSectionOf, resolveEmotion, AVATAR_ITEMS, AVATAR_KINDS, avatarKindOf } from './localPresets.js';
 import { parseStudentSheet, parseRoleSheet, guessSheetKind, AUTO_BOARDS } from './classFeatures.js';
 import { readSpreadsheet, buildXlsx, downloadBlob } from './xlsx.js';
 import { renderTasksTab, bindTasksTab, pendingTaskCount, renderAuditPanelShell, bindAuditPanel, renderPaymasterSettings, readPaymasterSettings } from './teacherTasks.js';
@@ -16,6 +16,7 @@ import {
   readRoleWorkSettings,
   bindTeacherRoleWork,
 } from './teacherRoleWork.js';
+import { renderVillageAdmin, bindVillageAdmin, villagePending, renderEffortBadge } from './teacherVillage.js';
 import { renderQuickRewardPanel, renderLedgerCard, bindQuickRewardPanel } from './teacherQuick.js';
 
 let tState = {
@@ -24,8 +25,9 @@ let tState = {
   classrooms: [],
   activeClassroomId: null,
   dashboard: null,
-  tab: 'home', // home | students | checks | economy | tasks | diaries | fame | settings
-  econSub: 'settle', // settle | reward | shop | audit  (1인1역 체크는 '수행 체크' 탭)
+  tab: 'home', // home | students | economy | tasks | diaries | fame | settings
+  studentSub: 'roster', // roster(명부·직업) | checks(수행 체크)
+  econSub: 'settle', // settle | reward | shop | audit  (1인1역 체크는 '학생·1인1역' 탭 안에)
   shopSection: 'title', // title | coupon | snack | avatar
   diaryFilterDate: '',
   diaryFilterStudent: '',
@@ -73,7 +75,7 @@ export async function renderTeacherPortal(container, { teacher, presets, onLogou
     syncCheckDraft(dash);
 
     connectEvents({ classroomId: dash.classroom.id }, (msg) => {
-      if (['shop_updated', 'diary_updated', 'economy_updated', 'roles_updated', 'students_updated', 'tasks_updated'].includes(msg.eventType)) {
+      if (['shop_updated', 'diary_updated', 'economy_updated', 'roles_updated', 'students_updated', 'tasks_updated', 'village_updated'].includes(msg.eventType)) {
         // Silent refresh when not typing inside an input/textarea
         const tag = document.activeElement?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -269,10 +271,10 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
 
   let bodyHtml = '';
   if (tState.tab === 'home') bodyHtml = renderHomeTab(dash, preset, joinUrl);
-  else if (tState.tab === 'students') bodyHtml = renderStudentsTab(dash, preset);
-  else if (tState.tab === 'checks') bodyHtml = renderRoleCheckTab(dash, preset);
+  else if (tState.tab === 'students') bodyHtml = renderStudentsArea(dash, preset);
   else if (tState.tab === 'economy') bodyHtml = renderEconomyTab(dash, preset);
   else if (tState.tab === 'tasks') bodyHtml = renderTasksTab(dash);
+  else if (tState.tab === 'village') bodyHtml = renderVillageAdmin(dash);
   else if (tState.tab === 'diaries') bodyHtml = renderDiariesTab(dash, preset);
   else if (tState.tab === 'fame') bodyHtml = renderFameTab(dash);
   else if (tState.tab === 'settings') bodyHtml = renderSettingsTab(dash, preset);
@@ -304,14 +306,14 @@ async function paintDashboard(container, onLogout, onOpenBoard, refreshAll, soft
         <button class="tab-btn ${tState.tab === 'students' ? 'active' : ''}" data-tab="students">
           👧 학생·1인1역 (${dash.summary.activeCount})
         </button>
-        <button class="tab-btn ${tState.tab === 'checks' ? 'active' : ''}" data-tab="checks">
-          ✅ 수행 체크 (${dash.todayRoleChecks.length ? `${dash.summary.todayDoneCount}/${dash.summary.activeCount}` : '오늘 체크 전'})
-        </button>
         <button class="tab-btn ${tState.tab === 'economy' ? 'active' : ''}" data-tab="economy">
           💰 경제 ${pendingCount ? `<span class="tab-dot">${pendingCount}</span>` : ''}
         </button>
         <button class="tab-btn ${tState.tab === 'tasks' ? 'active' : ''}" data-tab="tasks">
           📚 과제 ${pendingTaskCount(dash) ? `<span class="tab-dot">${pendingTaskCount(dash)}</span>` : ''}
+        </button>
+        <button class="tab-btn ${tState.tab === 'village' ? 'active' : ''}" data-tab="village">
+          🏘️ 마을 짓기 ${villagePending(dash) ? `<span class="tab-dot">${villagePending(dash)}</span>` : ''}
         </button>
         <button class="tab-btn ${tState.tab === 'diaries' ? 'active' : ''}" data-tab="diaries">
           💜 감정일기 (${dash.summary.todayDiaryCount}/${dash.summary.activeCount})
@@ -461,12 +463,25 @@ function renderHomeTab(dash, preset, joinUrl) {
   `;
 }
 
+function renderStudentsArea(dash, preset) {
+  const subs = [
+    ['roster', `👧 학생 명부 · ${esc(preset.terms.role)}`],
+    ['checks', '✅ 수행 체크'],
+  ];
+  return `
+    <div class="flex-wrap mb-3">
+      ${subs.map(([id, label]) => `<button class="btn ${tState.studentSub === id ? 'btn-butter' : 'btn-ghost'} btn-sm" aria-pressed="${tState.studentSub === id}" data-student-sub="${id}">${label}</button>`).join('')}
+    </div>
+    ${tState.studentSub === 'checks' ? renderRoleCheckTab(dash, preset) : renderStudentsTab(dash, preset)}
+  `;
+}
+
 function renderStudentsTab(dash, preset) {
   return `
     <div class="flex-between mb-3">
       <div>
         <h2 style="margin:0;">학생 · ${esc(preset.terms.role)}</h2>
-        <p class="small text-muted" style="margin:4px 0 0;">왼쪽 명부에서 역할을 배정하고, 오른쪽에서 역할을 만들고 고쳐요. 매일 하는 체크는 <b>✅ 수행 체크</b> 탭에 있어요. 비밀번호는 <b>4자리 숫자</b>예요.</p>
+        <p class="small text-muted" style="margin:4px 0 0;">왼쪽 명부에서 역할을 배정하고, 오른쪽에서 역할을 만들고 고쳐요. 매일 하는 체크는 위의 <b>✅ 수행 체크</b>에 있어요. 비밀번호는 <b>4자리 숫자</b>예요.</p>
       </div>
       <div class="flex-wrap">
         <button class="btn btn-ghost btn-sm" id="reset-all-pins-btn" title="반 전체 비밀번호를 한 번에 바꾸고 안내표를 인쇄해요">🔑 비밀번호 한꺼번에 초기화</button>
@@ -550,7 +565,7 @@ function renderEconomyTab(dash, preset) {
 
 const CHECK_MARK = { done: ['●', 'done', '완료'], missed: ['✕', 'missed', '미수행'], absent: ['–', 'absent', '결석'] };
 
-// ✅ 수행 체크 탭: 날짜별 체크 + 그 주(월~금) 기록 한눈에
+// 학생·1인1역 → ✅ 수행 체크: 날짜별 체크 + 그 주(월~금) 기록 한눈에
 function renderRoleCheckTab(dash, preset) {
   const date = tState.checkDate || dash.today;
   const base = new Date(`${date}T12:00:00`);
@@ -685,7 +700,7 @@ function renderEconSettle(dash) {
       </div>
       ${
         pv.needCheckCount && !pv.alreadySettled
-          ? `<div class="card-soft mb-2 small" style="border:1px solid #f7c7d4;">⚠️ 이번 주 <b>수행 체크 기록이 없는 학생이 ${pv.needCheckCount}명</b> 있어요. 이 학생들은 지급되지 않아요. '✅ 수행 체크' 탭에서 체크를 먼저 저장해 주세요.</div>`
+          ? `<div class="card-soft mb-2 small" style="border:1px solid #f7c7d4;">⚠️ 이번 주 <b>수행 체크 기록이 없는 학생이 ${pv.needCheckCount}명</b> 있어요. 이 학생들은 지급되지 않아요. '학생·1인1역 → ✅ 수행 체크'에서 체크를 먼저 저장해 주세요.</div>`
           : ''
       }
       <div class="table-wrap">
@@ -858,21 +873,21 @@ function openAvatarCatalogModal(dash, reload) {
   const cls = dash.classroom;
   const onShelf = new Set(dash.shopItems.filter((i) => i.category === 'avatar').map((i) => i.avatarItemId));
   const missing = AVATAR_ITEMS.filter((a) => !onShelf.has(a.id));
-  const sample = dash.students.find((x) => x.status === 'active')?.avatar || { species: 'fox', bg: 'cream' };
+  const sample = dash.students.find((x) => x.status === 'active')?.avatar || {};
   const m = openModal(`
     <h3 style="margin:0 0 6px;">+ 👒 꾸미기 가게에 진열하기</h3>
     <p class="small text-muted" style="margin:0 0 12px;">그림이 준비된 꾸미기 아이템 ${AVATAR_ITEMS.length}개 중 가게에 없는 것만 보여요. 가격을 바꾸려면 상품을 지운 뒤 여기서 새 가격으로 다시 진열하세요.</p>
     ${
       missing.length
         ? `<div class="stack" style="max-height:420px;overflow-y:auto;gap:8px;">
-          ${AVATAR_SLOTS.map((slot) => {
-            const list = missing.filter((a) => a.slot === slot.id);
+          ${AVATAR_KINDS.map((kind) => {
+            const list = missing.filter((a) => avatarKindOf(a.id) === kind.id);
             if (!list.length) return '';
-            return `<div class="small font-bold text-muted">${slot.icon} ${esc(slot.label)}</div>
+            return `<div class="small font-bold text-muted">${kind.icon} ${esc(kind.label)}</div>
               ${list
                 .map(
                   (a) => `<div class="list-row">
-                    <div class="flex">${renderAvatarSvg({ ...sample, [slot.id]: a.id }, 44)}<div><div class="font-bold">${esc(a.icon)} ${esc(a.name)}</div><div class="small text-muted">${esc(a.description)}</div></div></div>
+                    <div class="flex">${renderAvatarPreview({ ...sample, [a.slot]: a.id }, a.slot, 48)}<div><div class="font-bold">${esc(a.icon)} ${esc(a.name)}</div><div class="small text-muted">${esc(a.description)}</div></div></div>
                     <div class="flex" style="gap:6px;">
                       <input type="number" min="0" class="input" style="width:90px;min-height:36px;" value="${a.price}" data-cat-price="${a.id}" aria-label="${esc(a.name)} 가격" />
                       <button type="button" class="btn btn-primary btn-sm" data-cat-add="${a.id}">진열</button>
@@ -1045,7 +1060,7 @@ function renderDiariesTab(dash, preset) {
     <div class="grid grid-2 mb-3">
       <div class="card card-diary">
         <h3 style="margin:0 0 8px;">📊 최근 14일 학급 감정 분포 (익명)</h3>
-        <p class="small text-muted" style="margin:0 0 12px;">총 ${dist.totalEntries}편 기록됨 · 어떤 감정이든 솔직하게 쓸 수 있도록 <b>XP만</b> 보상돼요.</p>
+        <p class="small text-muted" style="margin:0 0 12px;">총 ${dist.totalEntries}편 기록됨 · 어떤 감정이든 솔직하게 쓸 수 있도록 위드는 주지 않고 <b>XP와 마을 유리</b>만 줘요.</p>
         <div class="stack" style="gap:8px;">
           ${preset.emotions
             .map((em) => {
@@ -1124,6 +1139,7 @@ function renderDiariesTab(dash, preset) {
                         .join('')}
                       <span class="pill pill-lavender">강도 ${d.intensity}/${preset.intensityMax}</span>
                       ${d.needHelp ? `<span class="pill pill-rose">🆘 선생님과 대화 필요</span>` : ''}
+                      ${renderEffortBadge(d)}
                     </div>
                   </div>
                   <p style="margin:8px 0 12px;white-space:pre-wrap;">${esc(d.content || '(글 없이 감정 표정으로 기록했어요)')}</p>
@@ -1277,7 +1293,7 @@ function renderSettingsTab(dash, preset) {
             <b>${preset.icon} ${esc(preset.label)}</b><br/>
             화폐 단위: <b>${esc(cls.currencyName)}</b><br/>
             감정일기 종류: <b>${preset.emotions.length}종</b> (강도 ${preset.intensityMax}단계)<br/>
-            보상 정책: <b>감정일기 작성 = XP만 지급</b>
+            보상 정책: <b>감정일기 작성 = XP와 마을 유리 (위드 없음)</b>
           </p>
         </div>
       </div>
@@ -1515,8 +1531,15 @@ function bindTabListeners(container, dash, preset, reload) {
   bindImportCard(container, dash, reload);
   bindFameTab(container, dash, reload);
   bindTasksTab(container, dash, reload);
+  if (tState.tab === 'village') bindVillageAdmin(container, dash, reload);
   bindAuditPanel(container, dash, reload);
   bindQuickRewardPanel(container, dash, tState.presets.selTags || [], reload);
+  container.querySelectorAll('[data-student-sub]').forEach((b) =>
+    b.addEventListener('click', () => {
+      tState.studentSub = b.getAttribute('data-student-sub');
+      reload();
+    })
+  );
   container.querySelector('#payday-go-btn')?.addEventListener('click', () => {
     tState.tab = 'economy';
     tState.econSub = 'settle';

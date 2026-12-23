@@ -4,7 +4,7 @@
 //
 // ctx = { genId(prefix), secret(pin) → 학생에 붙일 비밀번호 칸 ({ passwordHash } 또는 { pin }) }
 
-import { GRADE_PRESETS, STARTER_SHOP_ITEMS, computeLevelFromXp, resolveRoleWork } from './localPresets.js';
+import { GRADE_PRESETS, STARTER_SHOP_ITEMS, computeLevelFromXp, resolveRoleWork, demoLook } from './localPresets.js';
 import { localDate, ensureAdvancedTables } from './advancedFeatures.js';
 
 export const DEMO_TEACHER_ID = 'tch_demo';
@@ -139,8 +139,8 @@ function seedBand(db, ctx, band) {
       savingsBalance: ds.savings,
       streakCount: ds.num % 3 === 0 ? 1 : ds.num % 2 === 0 ? 4 : 2,
       selectedTitleId: 'villager',
-      avatar: { species: ds.species, bodyColor: ds.bodyColor, hat: ds.hat, pet: ds.pet, bg: ds.bg },
-      ownedAvatarItems: [...ds.owned],
+      avatar: { species: ds.species, bodyColor: ds.bodyColor, hat: ds.hat, pet: ds.pet, bg: ds.bg, ...demoLook(ds.num).look },
+      ownedAvatarItems: [...ds.owned, ...demoLook(ds.num).owned],
       createdAt: now,
     });
     for (let d = 1; d <= 2; d++) {

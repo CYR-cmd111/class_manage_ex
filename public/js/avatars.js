@@ -1,3 +1,5 @@
+import { normalizeAvatar } from './localPresets.js';
+import { ART } from './avatarArt.js';
 // 위드 빌리지 — 귀여운 파스텔 인라인 SVG 마을/캐릭터/나무/화폐 에셋
 
 export function renderWithCoin(size = 24) {
@@ -180,10 +182,6 @@ const BG_DECO = {
 };
 
 const HAT_SVG = {
-  straw_hat: `
-      <ellipse cx="50" cy="31" rx="28" ry="6" fill="#FFE082" stroke="#C79224" stroke-width="2"/>
-      <path d="M33 30 Q35 12 50 12 Q65 12 67 30 Z" fill="#FFE599" stroke="#C79224" stroke-width="2"/>
-      <rect x="33" y="24" width="34" height="5" rx="2" fill="#FF8A80"/>`,
   crown: `
       <path d="M32 30 L34 12 L43 22 L50 8 L57 22 L66 12 L68 30 Z" fill="#FFD966" stroke="#C98F14" stroke-width="2" stroke-linejoin="round"/>
       <circle cx="50" cy="14" r="2.5" fill="#FF6B81"/>
@@ -208,16 +206,6 @@ const HAT_SVG = {
         <path d="M0 0 L12 -8 L12 8 Z" fill="#FF8FB1" stroke="#D9577F" stroke-width="1.6" stroke-linejoin="round"/>
         <circle r="3.8" fill="#FFB3C9" stroke="#D9577F" stroke-width="1.6"/>
       </g>`,
-  beanie: `
-      <path d="M27 34 Q28 10 50 10 Q72 10 73 34 Z" fill="#8EC5FF" stroke="#4F8FD1" stroke-width="2"/>
-      <path d="M38 13 L36 30 M50 10 L50 30 M62 13 L64 30" stroke="#B8DBFF" stroke-width="2"/>
-      <rect x="25" y="28" width="50" height="9" rx="4.5" fill="#5FA8F5" stroke="#4F8FD1" stroke-width="2"/>
-      <circle cx="50" cy="8" r="5.5" fill="#FFFFFF" stroke="#C9D8EA" stroke-width="1.5"/>`,
-  cap: `
-      <path d="M28 33 Q30 11 50 11 Q70 11 72 33 Z" fill="#FF8A80" stroke="#D65A50" stroke-width="2"/>
-      <path d="M50 33 L84 32 Q87 37 80 38 L50 37 Z" fill="#FF6F61" stroke="#D65A50" stroke-width="2" stroke-linejoin="round"/>
-      <path d="M50 11 L50 33" stroke="#D65A50" stroke-width="1.4" opacity="0.6"/>
-      <circle cx="50" cy="12" r="2.6" fill="#D65A50"/>`,
   party_hat: `
       <path d="M36 32 L50 3 L64 32 Z" fill="#B3A5E8" stroke="#7E6CC4" stroke-width="2" stroke-linejoin="round"/>
       <circle cx="46" cy="24" r="2.2" fill="#FFE28A"/><circle cx="54" cy="17" r="2" fill="#FF9EBB"/><circle cx="52" cy="28" r="2" fill="#8EC5FF"/>
@@ -315,112 +303,108 @@ const PET_EMOJI = {
   dragon: '🐉',
 };
 
-export function renderAvatarSvg(avatar = {}, size = 80) {
-  const species = avatar.species || 'fox';
-  const body = avatar.bodyColor || '#FFD1B3';
-  const hat = avatar.hat || null;
-  const pet = avatar.pet || null;
-  const bgStyle = BG_MAP[avatar.bg] || BG_MAP.cream;
+// 배경 무늬가 화면 아래(물결·눈밭·무지개)에 붙는지
+const BG_GROUND = new Set(['ocean', 'snow', 'rainbow']);
+// 몸 전체가 보여야 알아볼 수 있는 칸
+const FULL_BODY_SLOTS = new Set(['top', 'bottom', 'shoes']);
 
-  let ears = '';
-  let faceExtra = '';
+const frame = (w, h, bg, inner) =>
+  `<div class="wv-avatar" style="width:${w}px;height:${h}px;background:${BG_MAP[bg] || BG_MAP.cream};border-radius:${Math.round(Math.min(w, h) * 0.2)}px;overflow:hidden;position:relative;flex-shrink:0;">${inner}</div>`;
 
-  if (species === 'fox') {
-    ears = `
-      <polygon points="24,42 18,16 44,30" fill="${body}" stroke="#6E5A4F" stroke-width="2.5" stroke-linejoin="round"/>
-      <polygon points="76,42 82,16 56,30" fill="${body}" stroke="#6E5A4F" stroke-width="2.5" stroke-linejoin="round"/>
-      <polygon points="25,36 22,22 37,30" fill="#FFF5EA"/>
-      <polygon points="75,36 78,22 63,30" fill="#FFF5EA"/>
-    `;
-    faceExtra = `<ellipse cx="50" cy="68" rx="16" ry="12" fill="#FFF8F0" opacity="0.9"/>`;
-  } else if (species === 'bunny') {
-    ears = `
-      <ellipse cx="36" cy="24" rx="9" ry="20" transform="rotate(-10 36 24)" fill="${body}" stroke="#6E5A4F" stroke-width="2.5"/>
-      <ellipse cx="64" cy="24" rx="9" ry="20" transform="rotate(10 64 24)" fill="${body}" stroke="#6E5A4F" stroke-width="2.5"/>
-      <ellipse cx="36" cy="24" rx="4.5" ry="12" transform="rotate(-10 36 24)" fill="#FFC4D4"/>
-      <ellipse cx="64" cy="24" rx="4.5" ry="12" transform="rotate(10 64 24)" fill="#FFC4D4"/>
-    `;
-  } else if (species === 'bear' || species === 'panda') {
-    const earFill = species === 'panda' ? '#5E5550' : body;
-    ears = `
-      <circle cx="28" cy="30" r="11" fill="${earFill}" stroke="#6E5A4F" stroke-width="2.5"/>
-      <circle cx="72" cy="30" r="11" fill="${earFill}" stroke="#6E5A4F" stroke-width="2.5"/>
-      ${species === 'bear' ? `<circle cx="28" cy="30" r="5.5" fill="#FFF0E0"/><circle cx="72" cy="30" r="5.5" fill="#FFF0E0"/>` : ''}
-    `;
-    if (species === 'panda') {
-      faceExtra = `
-        <ellipse cx="38" cy="54" rx="8" ry="6.5" transform="rotate(-12 38 54)" fill="#5E5550"/>
-        <ellipse cx="62" cy="54" rx="8" ry="6.5" transform="rotate(12 62 54)" fill="#5E5550"/>
-      `;
-    } else {
-      faceExtra = `<ellipse cx="50" cy="65" rx="12" ry="9" fill="#FFF5EA"/>`;
-    }
-  } else if (species === 'cat' || species === 'shiba') {
-    ears = `
-      <polygon points="24,44 26,18 44,32" fill="${body}" stroke="#6E5A4F" stroke-width="2.5" stroke-linejoin="round"/>
-      <polygon points="76,44 74,18 56,32" fill="${body}" stroke="#6E5A4F" stroke-width="2.5" stroke-linejoin="round"/>
-    `;
-    if (species === 'cat') {
-      faceExtra = `
-        <path d="M22 58 L32 60 M22 64 L32 63 M78 58 L68 60 M78 64 L68 63" stroke="#8C7B70" stroke-width="1.8" stroke-linecap="round"/>
-      `;
-    } else {
-      faceExtra = `
-        <ellipse cx="50" cy="66" rx="15" ry="11" fill="#FFF9EE"/>
-        <circle cx="40" cy="46" r="3" fill="#FFF9EE"/>
-        <circle cx="60" cy="46" r="3" fill="#FFF9EE"/>
-      `;
-    }
-  } else if (species === 'chick') {
-    ears = `<path d="M47 28 Q50 16 54 27 Q58 20 59 29" stroke="#E6B84C" stroke-width="4" stroke-linecap="round" fill="none"/>`;
-    faceExtra = `<polygon points="45,62 55,62 50,69" fill="#FF9F4A"/>`;
-  } else if (species === 'frog') {
-    ears = `
-      <circle cx="34" cy="31" r="10" fill="${body}" stroke="#6E5A4F" stroke-width="2.5"/>
-      <circle cx="66" cy="31" r="10" fill="${body}" stroke="#6E5A4F" stroke-width="2.5"/>
-    `;
-  }
+// ── 그림 조각 겹치기 ───────────────────────────────────────
+// 좌표 기준은 선생님이 그려 주신 기본 캐릭터 원본(1024×1536): 얼굴 가운데 x=523, 눈 y=700, 발바닥 y=1407
+const CX = 523;
+const ART_BASE = new URL('../img/avatar/', import.meta.url).href;
 
-  const hatSvg = HAT_SVG[hat] || '';
-  const faceSvg = FACE_SVG[avatar.face] || '';
-  const petSvg = PET_EMOJI[pet] ? `<text x="72" y="92" font-size="22">${PET_EMOJI[pet]}</text>` : '';
-  const bgDeco = BG_DECO[avatar.bg] || '';
-
-  const eyesColor = species === 'panda' ? '#FFFFFF' : '#4A3C35';
-  const mouth = species === 'chick' ? '' : `<path d="M45 63 Q50 68 55 63" stroke="#5A4A42" stroke-width="2.2" stroke-linecap="round" fill="none"/>`;
-
-  return `
-    <div style="width:${size}px;height:${size}px;background:${bgStyle};border-radius:26%;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;flex-shrink:0;">
-      <svg viewBox="0 0 100 100" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
-        ${bgDeco}
-        ${ears}
-        <ellipse cx="50" cy="57" rx="30" ry="27" fill="${body}" stroke="#6E5A4F" stroke-width="2.5"/>
-        ${faceExtra}
-        <circle cx="38" cy="54" r="3.8" fill="${eyesColor}"/>
-        <circle cx="62" cy="54" r="3.8" fill="${eyesColor}"/>
-        <circle cx="39.3" cy="52.7" r="1.2" fill="#FFF"/>
-        <circle cx="63.3" cy="52.7" r="1.2" fill="#FFF"/>
-        <ellipse cx="30" cy="61" rx="5" ry="3" fill="#FF9AA2" opacity="0.55"/>
-        <ellipse cx="70" cy="61" rx="5" ry="3" fill="#FF9AA2" opacity="0.55"/>
-        ${species !== 'chick' ? `<ellipse cx="50" cy="59" rx="3.4" ry="2.4" fill="#6E5A4F"/>` : ''}
-        ${mouth}
-        ${faceSvg}
-        ${hatSvg}
-        ${petSvg}
-      </svg>
-    </div>
-  `;
+// from: 이 높이보다 위쪽은 숨겨요 (모자에 눌린 머리, 긴바지에 덮인 신발)
+function piece(name, from = 0) {
+  const box = ART[name];
+  if (!box) return '';
+  const [x, y, w, h] = box;
+  const pic = `<image href="${ART_BASE}${name}.webp" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none"/>`;
+  return from > y ? `<svg x="-200" y="${from}" width="1424" height="1200" viewBox="-200 ${from} 1424 1200">${pic}</svg>` : pic;
 }
 
-export const SPECIES_OPTIONS = [
-  { id: 'fox', label: '여우' },
-  { id: 'bunny', label: '토끼' },
-  { id: 'bear', label: '곰돌이' },
-  { id: 'cat', label: '고양이' },
-  { id: 'shiba', label: '시바견' },
-  { id: 'chick', label: '병아리' },
-  { id: 'panda', label: '판다' },
-  { id: 'frog', label: '개구리' },
-];
+// 그림 모자: 어떤 조각을 쓰고, 머리카락을 어느 높이부터 보여 줄지
+const HAT_ART = {
+  beanie: ['hat_beanie', 470],
+  cap: ['hat_cap', 440],
+  hat_bucket: ['hat_bucket', 490],
+  hat_beret: ['hat_beret', 430],
+  straw_hat: ['hat_straw', 480],
+  hat_green: ['hat_green', 440],
+  hat_cat: ['hat_cat', 470],
+  hat_cord: ['hat_cord', 490],
+};
+// 긴팔은 소매 끝에 맞춰 손 위치를 옮겨요: [옆으로 벌리는 배율, 아래로 내리는 양]
+const LONG_SLEEVES = { top_varsity: [1.03, 62], top_ziphood: [1.03, 62], top_fleece: [1.03, 58], top_hoodie: [1.05, 5] };
+const LONG_PANTS = new Set(['bottom_jeans', 'bottom_cargo', 'bottom_track', 'bottom_rollup']);
+// 직접 그린 머리 장식을 새 얼굴에 맞추는 값: [가로 배율, 세로 배율, 그림 속 높이, 캐릭터에서의 높이]
+const HAT_FIT = {
+  crown: [10, 10, 30, 300],
+  flower: [11, 11, 26, 330],
+  sprout: [10, 10, 31, 215],
+  ribbon: [11, 11, 28, 330],
+  party_hat: [9, 9, 32, 260],
+  chef_hat: [10, 10, 33, 270],
+  headphones: [10.8, 14, 17, 190],
+  santa_hat: [12, 12, 36, 400],
+  grad_cap: [10.5, 10.5, 31, 330],
+  wizard_hat: [10.5, 10.5, 31, 330],
+  halo: [11, 11, 13, 105],
+};
+const fit = (svg, [sx, sy, from, to]) => `<g transform="translate(${CX - 50 * sx} ${to - from * sy}) scale(${sx} ${sy})">${svg}</g>`;
 
-export const COLOR_OPTIONS = ['#FFD1B3', '#FFE0EB', '#EBD4BE', '#E8DEF8', '#FFE8B6', '#FFF3B0', '#EEF2F5', '#D6F0D8'];
+function drawPerson(a) {
+  const skin = (name) => `${name}_${a.skin}`;
+  const [hatPic, hairFrom] = HAT_ART[a.hat] || [];
+  // 묶은 머리는 모자를 쓰면 모자 아래에서 나오는 그림으로 바꿔요
+  const hairFront = hatPic && ART[`${a.hair}_h`] ? `${a.hair}_h` : a.hair;
+  const hairClip = hairFront === 'hair_pony_h' ? 0 : hairFrom;
+  const legFrom = LONG_PANTS.has(a.bottom) ? 1300 : 0;
+  const sleeve = LONG_SLEEVES[a.top];
+  return [
+    piece(`${a.hair}_b`, hairFrom),
+    a.shoes ? piece(`${a.shoes}_b`, legFrom) + piece(skin('legs_shod'), legFrom) + piece(a.shoes, legFrom) : piece(skin('legs')),
+    piece(a.bottom),
+    sleeve ? `<g transform="translate(${(CX * (1 - sleeve[0])).toFixed(1)} ${sleeve[1]}) scale(${sleeve[0]} 1)">${piece(skin('hands'))}</g>${piece(skin('torso'))}` : piece(skin('body')),
+    piece(a.top),
+    piece(skin('head')),
+    piece(a.eyes),
+    piece(hairFront, hairClip),
+    hatPic ? piece(`${a.hair}_t`) : '',
+    FACE_SVG[a.face] ? fit(FACE_SVG[a.face], [10.1, 10.1, 55, 700]) : '',
+    hatPic ? piece(hatPic) : HAT_SVG[a.hat] ? fit(HAT_SVG[a.hat], HAT_FIT[a.hat]) : '',
+  ].join('');
+}
+
+// 얼굴 중심 네모 그림: 명부·로그인처럼 작게 보이는 곳
+export function renderAvatarSvg(avatar, size = 80) {
+  const a = normalizeAvatar(avatar);
+  return frame(size, size, a.bg, `
+    <svg viewBox="0 0 100 100" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+      ${BG_DECO[a.bg] || ''}
+      <svg width="100" height="100" viewBox="${CX - 475} 40 950 950">${drawPerson(a)}</svg>
+      ${PET_EMOJI[a.pet] ? `<text x="75" y="95" font-size="22">${PET_EMOJI[a.pet]}</text>` : ''}
+    </svg>`);
+}
+
+// 머리부터 발끝까지 (가로:세로 = 3:4)
+export function renderAvatarFull(avatar, height = 240) {
+  const a = normalizeAvatar(avatar);
+  const deco = BG_DECO[a.bg]
+    ? `<svg x="-25" y="-10" width="150" height="200" viewBox="0 0 100 100" preserveAspectRatio="${BG_GROUND.has(a.bg) ? 'none' : 'xMidYMin meet'}">${BG_DECO[a.bg]}</svg>`
+    : '';
+  return frame(Math.round(height * 0.75), height, a.bg, `
+    <svg viewBox="-25 -10 150 200" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="display:block;">
+      ${deco}
+      <ellipse cx="50" cy="177" rx="32" ry="4.5" fill="#5B463C" opacity="0.16"/>
+      <svg x="-25" y="-10" width="150" height="200" viewBox="${CX - 577.5} -50 1155 1540">${drawPerson(a)}</svg>
+      ${PET_EMOJI[a.pet] ? `<text x="90" y="182" font-size="30">${PET_EMOJI[a.pet]}</text>` : ''}
+    </svg>`);
+}
+
+// 아이템 미리보기: 옷·신발처럼 몸에 걸치는 것은 전신으로, 나머지는 얼굴로
+export function renderAvatarPreview(avatar, slot, size = 72) {
+  return FULL_BODY_SLOTS.has(slot) ? renderAvatarFull(avatar, Math.round(size * 1.33)) : renderAvatarSvg(avatar, size);
+}

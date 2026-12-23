@@ -305,6 +305,25 @@ const AUDIT_ROUTES = [
     re: /^\/api\/teacher\/classrooms\/([^/]+)\/daily-math\/questions\/([^/]+)$/,
     describe: ({ m }) => ({ classroomId: m[1], category: 'tasks', summary: '일일수학 문제 삭제' }),
   },
+  // 마을 짓기 (칭찬 내용·투표한 사람은 남기지 않아요)
+  {
+    method: 'POST',
+    re: /^\/api\/teacher\/classrooms\/([^/]+)\/village\/(settings|complete|vote-open|vote-close|perk|hold|praise)$/,
+    describe: ({ db, m, body }) => {
+      const list = (db.villages || []).find((v) => v.classroomId === m[1])?.buildings || [];
+      const done = list.filter((b) => b.completedAt);
+      const text = {
+        settings: body.enabled !== undefined ? `마을 짓기 ${body.enabled ? '켬' : '끔'}` : body.need !== undefined ? `필요한 재료 양 변경 — ${Math.round(Number(body.need) || 0)}개씩` : '건물 이름·혜택 수정',
+        complete: `준공식 — ${done.at(-1)?.name || ''}`,
+        'vote-open': '다음 건물 투표 후보 정함',
+        'vote-close': `투표 마감 — 다음 건물: ${list.at(-1)?.name || ''}`,
+        perk: `건물 혜택 ${body.used ? '사용' : '사용 취소'} — ${list.find((b) => b.id === body.buildingId)?.name || ''}`,
+        hold: `유리 ${body.hold ? '보류' : '보류 해제'} — ${who(stu(db, body.studentId))}`,
+        praise: `친구 칭찬 ${body.action === 'approve' ? '전달' : '돌려보냄'}`,
+      }[m[2]];
+      return { classroomId: m[1], category: 'village', summary: text };
+    },
+  },
   // 1인1역 학생 담당자가 한 일
   {
     method: 'POST',

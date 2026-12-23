@@ -273,23 +273,158 @@ export const TITLES = [
 ];
 
 // ---------- 꾸미기 가게 아이템 목록 (v1.5) ----------
-// 그림은 public/js/avatars.js가 id로 그려요. 새 아이템을 넣을 때는 두 곳을 함께 고쳐 주세요.
-// slot: hat(머리) · face(얼굴) · pet(펫) · bg(배경)
+// 그림 조각은 public/img/avatar, 위치표는 public/js/avatarArt.js에 있고 avatars.js가 겹쳐 그려요.
+// slot: 한 번에 하나만 입는 칸 · kind: 가게와 옷장에서 나눠 보는 종류 (없으면 slot과 같아요)
+// 무료로 바꾸는 기본 모습
+export const SKIN_OPTIONS = [
+  { id: 'peach', name: '복숭아' },
+  { id: 'ivory', name: '아이보리' },
+  { id: 'honey', name: '꿀빛' },
+  { id: 'caramel', name: '캐러멜' },
+  { id: 'cocoa', name: '코코아' },
+];
+export const AVATAR_FREE_PARTS = [{ id: 'skin', label: '피부', icon: '🧒', options: SKIN_OPTIONS }];
+
+// 위드로 사는 꾸미기 칸. free: 처음부터 누구나 쓰는 기본 모습
 export const AVATAR_SLOTS = [
-  { id: 'hat', label: '머리 장식', icon: '👒' },
-  { id: 'face', label: '얼굴 장식', icon: '👓' },
-  { id: 'pet', label: '함께하는 펫', icon: '🐾' },
-  { id: 'bg', label: '배경', icon: '🖼️' },
+  { id: 'hair', label: '머리', free: [{ id: 'hair_basic', name: '기본 머리', icon: '🧒' }] },
+  { id: 'eyes', label: '표정', free: [{ id: 'eyes_calm', name: '기본 표정', icon: '🙂' }] },
+  { id: 'top', label: '윗옷', free: [{ id: 'top_tee', name: '하얀 티', icon: '👕' }] },
+  { id: 'bottom', label: '아래옷', free: [{ id: 'bottom_shorts', name: '베이지 반바지', icon: '🩳' }] },
+  { id: 'shoes', label: '신발' },
+  { id: 'hat', label: '모자' },
+  { id: 'face', label: '얼굴 장식' },
+  { id: 'pet', label: '펫' },
+  { id: 'bg', label: '배경', free: [{ id: 'cream', name: '크림 배경', icon: '🥛' }] },
 ];
 
+// 가게와 옷장의 종류 버튼
+export const AVATAR_KINDS = [
+  { id: 'longhair', slot: 'hair', label: '긴머리', icon: '👧' },
+  { id: 'shorthair', slot: 'hair', label: '짧은머리', icon: '👦' },
+  { id: 'eyes', slot: 'eyes', label: '표정', icon: '😊' },
+  { id: 'shortsleeve', slot: 'top', label: '반팔', icon: '👕' },
+  { id: 'longsleeve', slot: 'top', label: '긴팔', icon: '🧥' },
+  { id: 'shortpants', slot: 'bottom', label: '반바지', icon: '🩳' },
+  { id: 'longpants', slot: 'bottom', label: '긴바지', icon: '👖' },
+  { id: 'skirt', slot: 'bottom', label: '치마', icon: '👗' },
+  { id: 'hat', slot: 'hat', label: '모자', icon: '🧢' },
+  { id: 'shoes', slot: 'shoes', label: '신발', icon: '👟' },
+  { id: 'face', slot: 'face', label: '얼굴 장식', icon: '👓' },
+  { id: 'pet', slot: 'pet', label: '펫', icon: '🐾' },
+  { id: 'bg', slot: 'bg', label: '배경', icon: '🖼️' },
+];
+
+export function starterAvatar() {
+  return normalizeAvatar(null);
+}
+
+// 저장된 아바타에서 지금 있는 것만 남기고, 빠진 칸은 기본 모습으로 채워요 (예전 데이터도 그대로 열려요)
+export function normalizeAvatar(avatar) {
+  const a = avatar || {};
+  const next = { skin: SKIN_OPTIONS.some((o) => o.id === a.skin) ? a.skin : 'peach' };
+  for (const slot of AVATAR_SLOTS) {
+    const free = slot.free || [];
+    const v = a[slot.id];
+    const known = free.some((f) => f.id === v) || findAvatarItem(v)?.slot === slot.id;
+    next[slot.id] = known ? v : free[0]?.id || null;
+  }
+  return next;
+}
+
+// 예시 학급 학생들이 입고 있는 모습 (예시로 보여 주는 것이라 가진 것으로 쳐요)
+const DEMO_LOOKS = [
+  { hair: 'hair_dandy', top: 'top_varsity', bottom: 'bottom_jeans', shoes: 'shoes_red' },
+  { hair: 'hair_twin', eyes: 'eyes_star', top: 'top_heart', bottom: 'bottom_sk_pink', shoes: 'shoes_velcro' },
+  {},
+  { hair: 'hair_long', eyes: 'eyes_soft', top: 'top_ziphood', bottom: 'bottom_sk_check', shoes: 'shoes_loafer' },
+  { hair: 'hair_fluffy', eyes: 'eyes_laugh', top: 'top_baseball', bottom: 'bottom_track_shorts', shoes: 'shoes_run' },
+  { hair: 'hair_bob', top: 'top_mint', bottom: 'bottom_rollup', shoes: 'shoes_clog' },
+  { hair: 'hair_side', top: 'top_hoodie', bottom: 'bottom_cargo', shoes: 'shoes_high' },
+  { hair: 'hair_braid', eyes: 'eyes_wink', top: 'top_fleece', bottom: 'bottom_sk_frill', shoes: 'shoes_rain' },
+];
+export function demoLook(num) {
+  const look = DEMO_LOOKS[(num - 1) % DEMO_LOOKS.length];
+  return { look, owned: Object.values(look) };
+}
+
 export const AVATAR_ITEMS = [
-  // 머리 장식
+  // 긴머리
+  { id: 'hair_long', slot: 'hair', kind: 'longhair', name: '긴 생머리', icon: '👧', price: 100, description: '찰랑찰랑 허리까지 오는 머리' },
+  { id: 'hair_wave', slot: 'hair', kind: 'longhair', name: '물결 웨이브', icon: '🌊', price: 120, description: '구불구불 풍성한 긴 머리' },
+  { id: 'hair_pony', slot: 'hair', kind: 'longhair', name: '리본 포니테일', icon: '🎀', price: 130, description: '분홍 리본으로 높이 묶은 머리' },
+  { id: 'hair_twin', slot: 'hair', kind: 'longhair', name: '곱슬 양갈래', icon: '🍑', price: 130, description: '머리끈으로 묶은 통통 튀는 양갈래' },
+  { id: 'hair_braid', slot: 'hair', kind: 'longhair', name: '땋은 양갈래', icon: '🪢', price: 130, description: '하늘색 리본을 단 땋은 머리' },
+  // 짧은머리
+  { id: 'hair_dandy', slot: 'hair', kind: 'shorthair', name: '단정한 머리', icon: '👦', price: 80, description: '깔끔하게 내린 앞머리' },
+  { id: 'hair_center', slot: 'hair', kind: 'shorthair', name: '가운데 가르마', icon: '🖤', price: 80, description: '까만 머리를 반으로 가른 머리' },
+  { id: 'hair_side', slot: 'hair', kind: 'shorthair', name: '옆 가르마', icon: '😎', price: 90, description: '이마가 시원하게 보이는 머리' },
+  { id: 'hair_wild', slot: 'hair', kind: 'shorthair', name: '삐죽 머리', icon: '⚡', price: 90, description: '바람을 가르는 삐죽삐죽 머리' },
+  { id: 'hair_perm', slot: 'hair', kind: 'shorthair', name: '볶은 파마', icon: '🍞', price: 90, description: '빵처럼 폭신한 짧은 파마' },
+  { id: 'hair_fluffy', slot: 'hair', kind: 'shorthair', name: '복슬 머리', icon: '🐻', price: 100, description: '아기 곰처럼 복슬복슬한 머리' },
+  { id: 'hair_wolf', slot: 'hair', kind: 'shorthair', name: '긴 뒷머리', icon: '🐺', price: 100, description: '뒷머리가 살짝 긴 멋쟁이 머리' },
+  { id: 'hair_curlbob', slot: 'hair', kind: 'shorthair', name: '곱슬 단발', icon: '🐑', price: 100, description: '양처럼 몽글몽글한 단발' },
+  { id: 'hair_bob', slot: 'hair', kind: 'shorthair', name: '갈색 단발', icon: '🌰', price: 100, description: '턱까지 오는 찰랑 단발' },
+  { id: 'hair_secret', slot: 'hair', kind: 'shorthair', name: '파란 속머리 단발', icon: '💙', price: 140, description: '안쪽에 파란색이 숨어 있는 단발' },
+  // 표정
+  { id: 'eyes_soft', slot: 'eyes', name: '다정한 눈', icon: '😊', price: 40, description: '부드럽게 미소 짓는 얼굴' },
+  { id: 'eyes_laugh', slot: 'eyes', name: '활짝 웃음', icon: '😄', price: 40, description: '기분 최고! 활짝 웃는 얼굴' },
+  { id: 'eyes_wow', slot: 'eyes', name: '깜짝이야', icon: '😮', price: 40, description: '눈이 동그래진 놀란 얼굴' },
+  { id: 'eyes_tired', slot: 'eyes', name: '졸려요', icon: '🥱', price: 40, description: '하암, 아직 잠이 덜 깬 얼굴' },
+  { id: 'eyes_firm', slot: 'eyes', name: '진지한 눈', icon: '😐', price: 50, description: '집중할 때 나오는 얼굴' },
+  { id: 'eyes_pout', slot: 'eyes', name: '뾰로통', icon: '😤', price: 50, description: '볼이 빵빵해진 삐친 얼굴' },
+  { id: 'eyes_teary', slot: 'eyes', name: '울먹울먹', icon: '🥺', price: 50, description: '눈물이 그렁그렁한 얼굴' },
+  { id: 'eyes_smug', slot: 'eyes', name: '여유만만', icon: '😏', price: 60, description: '다 알고 있다는 듯한 얼굴' },
+  { id: 'eyes_wink', slot: 'eyes', name: '메롱 윙크', icon: '😜', price: 60, description: '장난칠 때 나오는 얼굴' },
+  { id: 'eyes_star', slot: 'eyes', name: '반짝반짝 눈', icon: '🤩', price: 70, description: '별이 담긴 초롱초롱한 눈' },
+  // 반팔
+  { id: 'top_mint', slot: 'top', kind: 'shortsleeve', name: '민트 반팔', icon: '👕', price: 60, description: '시원한 민트색 반팔 티' },
+  { id: 'top_heart', slot: 'top', kind: 'shortsleeve', name: '픽셀 하트 반팔', icon: '💜', price: 70, description: '가운데 하트가 톡 박힌 보라색 티' },
+  { id: 'top_baseball', slot: 'top', kind: 'shortsleeve', name: '야구 반팔', icon: '⚾', price: 90, description: '줄무늬가 멋진 야구 유니폼' },
+  // 긴팔
+  { id: 'top_hoodie', slot: 'top', kind: 'longsleeve', name: '노란 후드티', icon: '💛', price: 100, description: '병아리처럼 포근한 후드티' },
+  { id: 'top_ziphood', slot: 'top', kind: 'longsleeve', name: '초록 후드집업', icon: '💚', price: 120, description: '지퍼로 여닫는 초록 후드집업' },
+  { id: 'top_varsity', slot: 'top', kind: 'longsleeve', name: '하늘색 야구점퍼', icon: '🧥', price: 140, description: '방패 무늬가 달린 야구점퍼' },
+  { id: 'top_fleece', slot: 'top', kind: 'longsleeve', name: '뽀글이 점퍼', icon: '🧸', price: 150, description: '복슬복슬 따뜻한 점퍼' },
+  // 반바지
+  { id: 'bottom_track_shorts', slot: 'bottom', kind: 'shortpants', name: '운동 반바지', icon: '🏃', price: 60, description: '체육 시간에 딱 맞는 반바지' },
+  { id: 'bottom_blackdenim', slot: 'bottom', kind: 'shortpants', name: '먹색 청반바지', icon: '🩳', price: 70, description: '어디에나 어울리는 청반바지' },
+  { id: 'bottom_cargo_shorts', slot: 'bottom', kind: 'shortpants', name: '크림 주머니 반바지', icon: '🎒', price: 80, description: '주머니가 큼직한 반바지' },
+  // 긴바지
+  { id: 'bottom_track', slot: 'bottom', kind: 'longpants', name: '남색 운동복 바지', icon: '👟', price: 80, description: '흰 줄이 들어간 편한 바지' },
+  { id: 'bottom_rollup', slot: 'bottom', kind: 'longpants', name: '접은 청바지', icon: '👖', price: 90, description: '밑단을 접어 입은 청바지' },
+  { id: 'bottom_jeans', slot: 'bottom', kind: 'longpants', name: '통 넓은 청바지', icon: '💙', price: 100, description: '통이 넓어 편한 청바지' },
+  { id: 'bottom_cargo', slot: 'bottom', kind: 'longpants', name: '회색 주머니 바지', icon: '🧭', price: 110, description: '탐험을 떠나고 싶은 바지' },
+  // 치마
+  { id: 'bottom_sk_navy', slot: 'bottom', kind: 'skirt', name: '남색 주머니 치마', icon: '🫐', price: 80, description: '앞주머니가 귀여운 치마' },
+  { id: 'bottom_sk_denim', slot: 'bottom', kind: 'skirt', name: '주름 청치마', icon: '👗', price: 80, description: '주름이 잡힌 청치마' },
+  { id: 'bottom_sk_cargo', slot: 'bottom', kind: 'skirt', name: '베이지 주머니 치마', icon: '🍪', price: 80, description: '큰 주머니가 달린 치마' },
+  { id: 'bottom_sk_slit', slot: 'bottom', kind: 'skirt', name: '트임 청치마', icon: '💎', price: 90, description: '앞이 살짝 트인 청치마' },
+  { id: 'bottom_sk_tennis', slot: 'bottom', kind: 'skirt', name: '먹색 테니스 치마', icon: '🎾', price: 90, description: '흰 줄 두 개가 들어간 치마' },
+  { id: 'bottom_sk_check', slot: 'bottom', kind: 'skirt', name: '체크 치마', icon: '🍂', price: 90, description: '가을 느낌 나는 체크 치마' },
+  { id: 'bottom_sk_pink', slot: 'bottom', kind: 'skirt', name: '분홍 리본 치마', icon: '🎀', price: 100, description: '허리에 리본이 달린 치마' },
+  { id: 'bottom_sk_frill', slot: 'bottom', kind: 'skirt', name: '크림 층층 치마', icon: '🍰', price: 110, description: '케이크처럼 세 겹인 치마' },
+  // 신발
+  { id: 'shoes_blue', slot: 'shoes', name: '파란 운동화', icon: '👟', price: 60, description: '하늘을 닮은 끈 운동화' },
+  { id: 'shoes_red', slot: 'shoes', name: '빨간 운동화', icon: '❤️', price: 60, description: '발걸음이 가벼워지는 운동화' },
+  { id: 'shoes_velcro', slot: 'shoes', name: '찍찍이 운동화', icon: '🤎', price: 60, description: '혼자서도 척척 신는 신발' },
+  { id: 'shoes_clog', slot: 'shoes', name: '구멍 샌들', icon: '🐻', price: 80, description: '꽃과 곰 장식이 달린 샌들' },
+  { id: 'shoes_rain', slot: 'shoes', name: '노란 장화', icon: '☔', price: 80, description: '물웅덩이도 첨벙첨벙' },
+  { id: 'shoes_loafer', slot: 'shoes', name: '갈색 구두', icon: '👞', price: 90, description: '단정하게 신는 구두' },
+  { id: 'shoes_high', slot: 'shoes', name: '까만 높은 운동화', icon: '🖤', price: 100, description: '발목까지 올라오는 운동화' },
+  { id: 'shoes_run', slot: 'shoes', name: '하얀 달리기 신발', icon: '💨', price: 110, description: '바람처럼 달리는 신발' },
+  // 모자 · 머리 장식
+  { id: 'straw_hat', slot: 'hat', name: '리본 밀짚모자', icon: '👒', price: 60, description: '햇볕을 가려 주는 여름 모자' },
+  { id: 'beanie', slot: 'hat', name: '방울 털모자', icon: '🧶', price: 70, description: '방울 달린 포근한 겨울 털모자' },
+  { id: 'cap', slot: 'hat', name: '하늘색 야구모자', icon: '🧢', price: 70, description: '활발한 친구에게 어울리는 모자' },
+  { id: 'hat_green', slot: 'hat', name: '초록 야구모자', icon: '🌲', price: 70, description: '숲을 닮은 진초록 모자' },
+  { id: 'hat_bucket', slot: 'hat', name: '베이지 벙거지', icon: '🏕️', price: 80, description: '소풍 갈 때 쓰는 벙거지' },
+  { id: 'hat_cord', slot: 'hat', name: '골덴 벙거지', icon: '🥐', price: 90, description: '올록볼록 골덴 벙거지' },
+  { id: 'hat_beret', slot: 'hat', name: '갈색 베레모', icon: '🎨', price: 90, description: '화가가 된 기분이 나는 모자' },
+  { id: 'hat_cat', slot: 'hat', name: '고양이 귀 털모자', icon: '🐱', price: 120, description: '쫑긋한 귀가 달린 분홍 털모자' },
   { id: 'sprout', slot: 'hat', name: '머리 새싹', icon: '🌱', price: 40, description: '머리 위에 쏙 돋아난 귀여운 새싹' },
   { id: 'flower', slot: 'hat', name: '꽃핀', icon: '🌼', price: 50, description: '봄날 기분 나는 데이지 꽃핀' },
   { id: 'ribbon', slot: 'hat', name: '리본 핀', icon: '🎀', price: 50, description: '분홍빛 리본으로 한껏 멋 부리기' },
-  { id: 'straw_hat', slot: 'hat', name: '밀짚모자', icon: '👒', price: 60, description: '아바타가 쓸 수 있는 귀여운 여름 모자' },
-  { id: 'beanie', slot: 'hat', name: '털모자', icon: '🧶', price: 70, description: '방울 달린 포근한 겨울 털모자' },
-  { id: 'cap', slot: 'hat', name: '야구모자', icon: '🧢', price: 70, description: '활발한 친구에게 어울리는 빨간 모자' },
   { id: 'party_hat', slot: 'hat', name: '고깔 파티모자', icon: '🥳', price: 80, description: '생일이나 축하하는 날 딱!' },
   { id: 'chef_hat', slot: 'hat', name: '요리사 모자', icon: '🍳', price: 100, description: '폭신폭신 하얀 요리사 모자' },
   { id: 'headphones', slot: 'hat', name: '헤드폰', icon: '🎧', price: 120, description: '음악을 사랑하는 친구의 보라색 헤드폰' },
@@ -337,11 +472,16 @@ export const AVATAR_ITEMS = [
 ];
 
 // 꾸미기 아이템이 늘어나면 이 숫자를 올려 주세요: 예전 학급 가게에도 새 아이템이 한 번 채워져요
-export const AVATAR_CATALOG_VERSION = 2;
+export const AVATAR_CATALOG_VERSION = 4;
 
 export function findAvatarItem(id) {
   return AVATAR_ITEMS.find((a) => a.id === id) || null;
 }
+
+export const avatarKindOf = (id) => {
+  const a = findAvatarItem(id);
+  return a ? a.kind || a.slot : null;
+};
 
 export function avatarShopItem(a) {
   return {
@@ -385,7 +525,7 @@ export const SHOP_SECTIONS = [
   { id: 'title', label: '칭호샵', icon: '🏷️', categories: ['title'], desc: '위드로 특별한 칭호를 사서 내 이름 위에 달아요.' },
   { id: 'coupon', label: '쿠폰샵', icon: '🎟️', categories: ['coupon', 'privilege'], desc: '자유시간·자리 선택처럼 우리 반에서 쓰는 쿠폰과 특별권' },
   { id: 'snack', label: '매점', icon: '🍬', categories: ['snack'], desc: '간식·학용품을 사면 선생님이 직접 건네줘요.' },
-  { id: 'avatar', label: '꾸미기 가게', icon: '👒', categories: ['avatar'], desc: '아바타 머리 장식·얼굴 장식·펫·배경' },
+  { id: 'avatar', label: '꾸미기 가게', icon: '👒', categories: ['avatar'], desc: '머리·표정·옷·모자·신발부터 펫과 배경까지' },
 ];
 
 export const SHOP_CATEGORIES = ['title', 'coupon', 'privilege', 'snack', 'avatar'];

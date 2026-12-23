@@ -138,6 +138,7 @@ export function txTypeLabel(type, terms) {
     season_reset: { label: '시즌 마무리', cls: 'pill-lavender' },
     task: { label: '과제 보상', cls: 'pill-mint' },
     role_grant: { label: '담당자 지급', cls: 'pill-lavender' },
+    village: { label: '마을 꾸미기', cls: 'pill-mint' },
   };
   return map[type] || { label: type, cls: '' };
 }

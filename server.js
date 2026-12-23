@@ -34,6 +34,7 @@ const rec = require('./public/js/recurringTasks.js');
 const audit = require('./public/js/auditLog.js');
 const pay = require('./public/js/payroll.js');
 const qp = require('./public/js/quickPresets.js');
+const vil = require('./public/js/village.js');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -44,6 +45,7 @@ asg.ensureAssignmentTables(store.db);
 dm.ensureDailyMathTables(store.db);
 rec.ensureRecurringTable(store.db);
 audit.ensureAuditTable(store.db);
+vil.ensureVillageTables(store.db);
 if (adv.seedShopSections(store.db, genId)) store.save(); // 예전 학급에 칭호샵·매점 기본 상품 채우기
 if (adv.seedAvatarCatalog(store.db, genId)) store.save(); // 예전 학급 꾸미기 가게에 새 아이템 채우기
 // 예시 학급: 저학년(with-1-1)·고학년(with-5-1)을 한 번만 추가 (첫 화면 '예시 화면 둘러보기'용)
@@ -121,6 +123,7 @@ const MIME_TYPES = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.webp': 'image/webp',
   '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg',
   '.ico': 'image/x-icon',
@@ -234,12 +237,7 @@ function getOwnedClassroom(teacher, classroomId) {
   return store.db.classrooms.find((c) => c.id === classroomId && c.teacherId === teacher.id) || null;
 }
 
-const AVATAR_SPECIES = ['fox', 'bunny', 'bear', 'cat', 'shiba', 'chick', 'panda', 'frog'];
-const AVATAR_COLORS = ['#FFD1B3', '#FFE0EB', '#EBD4BE', '#E8DEF8', '#FFE8B6', '#FFF3B0', '#EEF2F5', '#D6F0D8'];
-
 function createStudentRecord(classroomId, num, name, pin, idxHint = 0) {
-  const sp = AVATAR_SPECIES[idxHint % AVATAR_SPECIES.length];
-  const color = AVATAR_COLORS[idxHint % AVATAR_COLORS.length];
   return {
     id: genId('stu'),
     classroomId,
@@ -254,7 +252,7 @@ function createStudentRecord(classroomId, num, name, pin, idxHint = 0) {
     savingsBalance: 0,
     streakCount: 0,
     selectedTitleId: 'villager',
-    avatar: { species: sp, bodyColor: color, hat: null, pet: null, bg: 'cream' },
+    avatar: adv.starterAvatar(idxHint),
     ownedAvatarItems: [],
     createdAt: new Date().toISOString(),
   };
@@ -519,7 +517,7 @@ async function handleApi(req, res, urlObj) {
     const code = decodeURIComponent(match[1]).toLowerCase();
     const classroom = store.db.classrooms.find((c) => c.classCode.toLowerCase() === code);
     if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없어요.' });
-    return sendJson(res, 200, store.computeBoardSummary(classroom));
+    return sendJson(res, 200, { ...store.computeBoardSummary(classroom), village: vil.publicVillage(store.db, classroom) });
   }
 
   if (method === 'POST' && pathname === '/api/student/login') {
@@ -701,6 +699,7 @@ async function handleApi(req, res, urlObj) {
       recurringTasks: rec.recurringView(store.db, classroom),
       dailyMath: dm.teacherDailyMathView(store.db, classroom),
       quickPresets: qp.quickPresetsOf(classroom),
+      village: vil.teacherVillageView(store.db, classroom),
       payroll: pay.payrollSettings(classroom),
       shopItems,
       purchases,
@@ -969,6 +968,7 @@ async function handleApi(req, res, urlObj) {
         existing.xpAwarded = true;
         xpAwardedCount += 1;
       }
+      vil.syncBrick(store.db, genId, classroom, student.id, date, status);
     }
     store.save();
     broadcast(classroom.id, 'roles_updated');
@@ -1082,6 +1082,7 @@ async function handleApi(req, res, urlObj) {
         const xpRes = store.addXp(classroom.id, sid, xpAmount, 'praise', selTag, reason);
         results.push({ studentId: sid, leveledUp: xpRes?.leveledUp, newLevel: xpRes?.newLevel });
       }
+      if (moneyAmount >= 0) vil.awardWild(store.db, genId, classroom, sid, genId('prz')); // 선생님 칭찬 → 마을 짓기 ✨
     }
     store.save();
     broadcast(classroom.id, 'economy_updated');
@@ -1109,6 +1110,7 @@ async function handleApi(req, res, urlObj) {
       orig.id
     );
     orig.reversedById = rev.id;
+    vil.undoDecor(store.db, getOwnedClassroom(auth.teacher, orig.classroomId), orig);
     store.save();
     broadcast(orig.classroomId, 'economy_updated');
     return sendJson(res, 200, { ok: true, reversal: rev });
@@ -1289,6 +1291,19 @@ async function handleApi(req, res, urlObj) {
     broadcast(classroom.id, 'tasks_updated');
     broadcast(classroom.id, 'economy_updated');
     return sendJson(res, 200, results);
+  }
+
+  // --- v1.9: 마을 짓기 (village.js) ---
+  match = method === 'POST' && pathname.match(vil.TEACHER_VILLAGE_RE);
+  if (match) {
+    const auth = requireTeacher(req, res);
+    if (!auth) return;
+    const classroom = getOwnedClassroom(auth.teacher, match[1]);
+    if (!classroom) return sendJson(res, 404, { error: '학급을 찾을 수 없습니다.' });
+    const result = vil.teacherVillageAction(store.db, advCtx, classroom, match[2], await readBody(req));
+    store.save();
+    broadcast(classroom.id, 'village_updated');
+    return sendJson(res, 200, result);
   }
 
   // --- v1.7: 주기적 과제 (recurringTasks.js) · 일일수학 (dailyMath.js) ---
@@ -1569,6 +1584,7 @@ async function handleApi(req, res, urlObj) {
       work: rw.buildWorkView(store.db, classroom, student, today),
       assignments: asg.studentAssignmentsView(store.db, classroom, student),
       dailyMath: dm.studentDailyMathView(store.db, classroom, student),
+      village: vil.studentVillageView(store.db, classroom, student),
       titleProposals: store.db.titleProposals
         .filter((p) => p.studentId === student.id && p.status !== 'cancelled')
         .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
@@ -1630,6 +1646,16 @@ async function handleApi(req, res, urlObj) {
     broadcast(auth.classroom.id, 'tasks_updated');
     broadcast(auth.classroom.id, 'economy_updated');
     return sendJson(res, 200, { submission: r.submission });
+  }
+
+  match = method === 'POST' && pathname.match(vil.STUDENT_VILLAGE_RE);
+  if (match) {
+    const auth = requireStudent(req, res);
+    if (!auth) return;
+    const result = vil.studentVillageAction(store.db, advCtx, auth.classroom, auth.student, match[1], await readBody(req));
+    store.save();
+    broadcast(auth.classroom.id, 'village_updated');
+    return sendJson(res, 200, result);
   }
 
   if (method === 'POST' && pathname === '/api/student/daily-math/submit') {
@@ -1754,10 +1780,12 @@ async function handleApi(req, res, urlObj) {
       }
     }
 
+    const glass = vil.diaryGlass(store.db, genId, classroom, student, existing, preset.prompts);
     store.save();
     broadcast(classroom.id, 'diary_updated');
     return sendJson(res, isNew ? 201 : 200, {
       diary: existing,
+      glass,
       isNew,
       xpAwarded: isNew ? Number(classroom.diaryRewardXp || 10) + bonusXp : 0,
       streakBonusXp: bonusXp,
@@ -1818,12 +1846,6 @@ async function handleApi(req, res, urlObj) {
     if (!auth) return;
     const { student } = auth;
     const body = await readBody(req);
-    if (body.species && AVATAR_SPECIES.includes(body.species)) {
-      student.avatar.species = body.species;
-    }
-    if (body.bodyColor && /^#[0-9a-fA-F]{6}$/.test(body.bodyColor)) {
-      student.avatar.bodyColor = body.bodyColor;
-    }
     adv.applyAvatarPatch(student, body);
     if (body.selectedTitleId !== undefined) {
       const level = store.sanitizeStudent(student).level;

@@ -322,7 +322,7 @@ export async function runScenario(call, label) {
   // --- v1.5: 꾸미기 가게 아이템 확장 (머리·얼굴·펫·배경) ---
   home = (await call('GET', '/api/student/home', null, S1)).j;
   const avItems = home.shopItems.filter((i) => i.category === 'avatar');
-  ok(avItems.length >= 40, `예전 학급 꾸미기 가게에도 새 아이템 채워짐 (${avItems.length}개)`);
+  ok(avItems.length >= 70, `예전 학급 꾸미기 가게에도 새 아이템 채워짐 (${avItems.length}개)`);
   ok(['hat', 'face', 'pet', 'bg'].every((sl) => avItems.some((i) => i.avatarSlot === sl)), '머리·얼굴·펫·배경 아이템 모두 있음');
   await call('POST', `/api/teacher/classrooms/${cid}/manual-reward`, { studentIds: [st[0].id], moneyAmount: 500, reason: '꾸미기 시험' }, T);
   const sun = avItems.find((i) => i.avatarItemId === 'sunglasses');
@@ -337,6 +337,22 @@ export async function runScenario(call, label) {
   ok(r.j.student.avatar.pet !== 'dragon', '안 산 펫은 못 씀');
   r = await call('POST', '/api/student/avatar', { face: null }, S1);
   ok(r.j.student.avatar.face === null, '얼굴 장식 벗기');
+  // --- v2.0: 그림 캐릭터 (머리·표정·옷·모자·신발을 위드로 구매) ---
+  ok(['hair', 'eyes', 'top', 'bottom', 'shoes', 'hat'].every((sl) => avItems.some((i) => i.avatarSlot === sl)), '머리·표정·윗옷·아래옷·신발·모자가 가게에 있음');
+  r = await call('POST', '/api/student/avatar', { skin: 'honey', hair: 'hair_secret', bottom: 'bottom_sk_navy', shoes: 'top_mint', eyes: '<b>' }, S1);
+  const before = r.j.student.avatar;
+  ok(before.skin === 'honey' && before.hair !== 'hair_secret' && before.bottom !== 'bottom_sk_navy' && before.shoes !== 'top_mint' && before.eyes !== '<b>', '피부는 무료, 안 산 머리·옷과 엉뚱한 값은 저장 안 됨');
+  for (const id of ['hair_secret', 'bottom_sk_navy', 'hat_beret']) {
+    r = await call('POST', '/api/student/purchases', { itemId: avItems.find((i) => i.avatarItemId === id).id }, S1);
+    await call('POST', `/api/teacher/purchases/${r.j.purchase.id}/process`, { action: 'approve' }, T);
+  }
+  home = (await call('GET', '/api/student/home', null, S1)).j;
+  const worn = home.student.avatar;
+  ok(worn.hair === 'hair_secret' && worn.bottom === 'bottom_sk_navy' && worn.hat === 'hat_beret' && worn.top === before.top && worn.skin === 'honey', '사면 바로 착용되고 다른 칸은 그대로');
+  r = await call('POST', '/api/student/avatar', { hair: null, top: null, bottom: null, shoes: null, bg: null }, S1);
+  const base = r.j.student.avatar;
+  ok(base.hair === 'hair_basic' && base.top === 'top_tee' && base.bottom === 'bottom_shorts' && base.shoes === null && base.bg === 'cream', '벗으면 기본 모습으로');
+
   const dragon = avItems.find((i) => i.avatarItemId === 'dragon');
   await call('DELETE', `/api/teacher/shop-items/${dragon.id}`, null, T);
   r = await call('POST', `/api/teacher/classrooms/${cid}/shop-items`, { category: 'avatar', avatarItemId: 'sunglasses' }, T);
@@ -601,6 +617,103 @@ export async function runScenario(call, label) {
   ok(!(await dashNow()).recurringTasks.some((x) => x.id === recB), '주기적 과제: 삭제');
   const log7 = JSON.stringify((await call('GET', `/api/teacher/classrooms/${cid}/audit?kind=action`, null, T)).j.rows);
   ok(log7.includes('일일수학 설정') && log7.includes('주기적 과제 만들기'), '감사 로그: 일일수학·주기적 과제 기록');
+
+  // --- v1.9: 마을 짓기 ---
+  const VT = (a, body = {}, who = T) => call('POST', `/api/teacher/classrooms/${cid}/village/${a}`, body, who);
+  const VS = (a, body, who) => call('POST', `/api/student/village/${a}`, body, who);
+  const S3 = await login({ classCode: 'with-3-2', studentId: st[2].id, pin: '1234' });
+  const S4 = await login({ classCode: 'with-3-2', studentId: st[3].id, pin: '1234' });
+  const checkRole = (s, status, date) => call('POST', `/api/teacher/classrooms/${cid}/role-checks`, { date, checks: [{ studentId: s.id, status }] }, T);
+  const write = (content, who) => call('POST', '/api/student/diaries', { emotions: ['happy'], intensity: 2, content }, who);
+  let v1 = (await homeOf(S1)).village;
+  ok(v1.bag.brick === 1 && v1.today.brick === 1, '마을: 역할을 여러 번 체크해도 벽돌은 하루 1개', JSON.stringify(v1.bag));
+  ok(v1.bag.glass === 1, '마을: 이유를 쓴 일기 → 유리');
+  ok(v1.today.wild === 2, '마을: 만능 재료는 하루 2개까지', v1.today.wild);
+  ok(v1.current.name === '분수 광장' && !JSON.stringify(v1).includes('holds'), '마을: 첫 건물 · 보류 명단은 학생에게 안 보임');
+  await checkRole(st[4], 'done');
+  const bricksOf = async (i) => (await dashNow()).village.rows.find((x) => x.studentId === st[i].id).bag;
+  const b4 = await bricksOf(4);
+  await checkRole(st[4], 'missed');
+  ok((await bricksOf(4)) === b4 - 1, '마을: 완료를 되돌리면 안 넣은 벽돌을 거둠');
+
+  r = await write('그냥 재밌었어요 진짜로', S2);
+  ok(r.s < 300 && r.j.glass.state === 'retry' && r.j.diary.content.includes('재밌었어요'), '유리: 단순한 답이면 일기는 저장하고 더 물어봄', JSON.stringify(r.j.glass));
+  r = await write('짧은 글', S2);
+  ok(r.j.glass.code === 'short', '유리: 10자보다 짧으면 못 받음');
+  r = await write('짝꿍이 지우개를 빌려줘서 고마웠어요', S2);
+  ok(r.j.glass.state === 'earned', '유리: 고쳐 쓰면 받음');
+  ok((await write('짝꿍이 연필도 빌려줘서 고마웠어요', S2)).j.glass.state === 'already' && (await homeOf(S2)).village.bag.glass === 1, '유리: 하루 1개');
+  await VT('hold', { studentId: st[2].id, hold: true });
+  r = await write('체육 시간에 피구를 해서 신났어요', S3);
+  ok(['held', 'already'].includes(r.j.glass.state), '유리 보류: 바로 주지 않음', r.j.glass.state);
+  ok((await homeOf(S3)).village.bag.glass === 0 && (await homeOf(S3)).village.glassHeld, '유리 보류: 학생에게는 확인 중이라고만');
+  await VT('hold', { studentId: st[2].id, hold: false });
+  ok((await homeOf(S3)).village.bag.glass === 1, '유리 보류 해제: 모아 둔 유리를 줌');
+
+  ok((await VS('praise', { toId: st[1].id, text: '착하고 좋아요 최고' }, S4)).s === 400, '친구 칭찬: 단순한 칭찬은 거절');
+  ok((await VS('praise', { toId: st[3].id, text: '나는 오늘 숙제를 다 했어요' }, S4)).s === 400, '친구 칭찬: 나를 칭찬할 수 없음');
+  r = await VS('praise', { toId: st[1].id, text: '넘어진 나를 보건실에 데려다줬어요' }, S4);
+  ok(r.s === 200 && !(await homeOf(S2)).village.praise.received.length, '친구 칭찬: 선생님 확인 전에는 전달 안 됨', r.s);
+  ok((await VS('praise', { toId: st[2].id, text: '무거운 책을 같이 들어 줬어요' }, S4)).s === 409, '친구 칭찬: 하루 한 번');
+  const w4 = (await homeOf(S4)).village.today.wild;
+  const prs = (await dashNow()).village.pendingPraises[0];
+  await VT('praise', { praiseId: prs.id, action: 'approve' });
+  ok((await homeOf(S2)).village.praise.received[0].text.includes('보건실') && (await homeOf(S4)).village.today.wild === Math.min(2, w4 + 1), '친구 칭찬: 확인하면 전달 + 만능 재료');
+  ok((await VT('praise', { praiseId: prs.id, action: 'approve' })).s === 409, '친구 칭찬: 두 번 확인 방지');
+
+  ok((await VT('complete')).s === 400, '준공식: 재료가 모자라면 못 엶');
+  ok((await VT('settings', { need: 3 }, O)).s === 404 && (await call('POST', `/api/teacher/classrooms/${cid}/village/complete`, {}, S1)).s >= 401, '마을: 다른 선생님·학생은 바꿀 수 없음');
+  await VT('settings', { need: 3 });
+  const total1 = Object.values((await homeOf(S1)).village.bag).reduce((a, b) => a + b, 0);
+  r = await VS('deposit', {}, S1);
+  ok(r.j.count === total1 && (await homeOf(S1)).village.bag.brick === 0, '마을에 넣기', r.j.count);
+  ok((await VS('deposit', {}, S1)).s === 400, '마을에 넣기: 빈 주머니면 안내');
+  r = await VS('deposit', {}, S2);
+  ok((await homeOf(S1)).village.current.ready, '마을: 재료가 다 모임');
+  const board = JSON.stringify((await call('GET', '/api/board/with-3-2')).j);
+  ok(board.includes('분수 광장') && !board.includes(st[0].id) && !board.includes('보건실'), '전자칠판: 마을은 보이고 개인 정보는 없음');
+  const bg = (await homeOf(S1)).village.current;
+  const left9 = bg.brick.extra + bg.glass.extra;
+  ok((await VT('complete')).s === 200, '준공식');
+  v1 = (await homeOf(S1)).village;
+  ok(v1.buildings[0].builders.length === 2 && v1.buildings[0].builders[0].startsWith(st[0].name) && v1.vote.options.length === 4, '준공식: 참여한 친구 이름 · 다음 건물 투표 시작', JSON.stringify([v1.buildings[0].builders, st[0].name, v1.vote]));
+  ok((await VS('deposit', {}, S3)).s === 400, '투표 중에는 재료를 간직');
+
+  ok((await VT('vote-close')).s === 409, '투표: 표가 없으면 선생님이 골라야 함');
+  await VS('vote', { type: 'park' }, S1);
+  await VS('vote', { type: 'library' }, S1);
+  await VS('vote', { type: 'library' }, S2);
+  ok((await VS('vote', { type: 'clocktower' }, S2)).s === 400, '투표: 후보에 없는 건물 거절');
+  v1 = (await homeOf(S2)).village;
+  ok(v1.vote.voted === 2 && v1.myVote === 'library' && !JSON.stringify(v1.vote).includes('ballots') && !v1.tally, '투표: 바꿀 수 있고 다른 사람 표는 안 보임');
+  ok(!JSON.stringify((await dashNow()).village).includes('ballots'), '투표: 선생님에게도 누가 골랐는지 안 보임');
+  await VT('vote-close');
+  v1 = (await homeOf(S1)).village;
+  ok(v1.current.type === 'library' && v1.current.brick.have + v1.current.glass.have === left9, '투표 마감: 1등 건물을 짓고 남은 재료가 넘어옴');
+
+  const done1 = v1.buildings[0].id;
+  await call('POST', `/api/teacher/classrooms/${cid}/manual-reward`, { studentIds: [st[0].id], moneyAmount: 200, reason: '꾸미기 시험용' }, T);
+  const money9 = (await homeOf(S1)).student.balance;
+  const fund9 = (await dashNow()).classroom.classFund;
+  await VS('decorate', { buildingId: done1, itemId: 'flower' }, S1);
+  await VS('decorate', { buildingId: done1, itemId: 'bench' }, S1);
+  await VS('decorate', { buildingId: done1, itemId: 'lamp' }, S1);
+  ok((await homeOf(S1)).student.balance === money9 - 60 && (await dashNow()).classroom.classFund === fund9 + 60, '꾸미기: 쓴 위드가 공동 기금으로');
+  ok((await VS('decorate', { buildingId: done1, itemId: 'flower' }, S1)).s === 400, '꾸미기: 건물마다 3개까지');
+  ok((await VS('decorate', { buildingId: v1.current.id, itemId: 'flower' }, S1)).s === 400, '꾸미기: 짓는 중에는 안 됨');
+  const tx9 = (await dashNow()).transactions.find((t) => t.type === 'village' && t.amount === -30);
+  await call('POST', `/api/teacher/transactions/${tx9.id}/reverse`, {}, T);
+  ok((await dashNow()).classroom.classFund === fund9 + 30 && (await homeOf(S1)).village.buildings[0].decor.lamp === 0, '꾸미기 거래 취소: 놓은 것과 기금도 되돌림');
+
+  await VT('settings', { type: 'library', name: '꿈 도서관', perk: '만화책 읽는 날' });
+  await VT('perk', { buildingId: done1, used: true });
+  v1 = (await homeOf(S1)).village;
+  ok(v1.current.name === '꿈 도서관' && v1.buildings[0].perkUsedAt, '건물 이름·혜택 고치기 · 혜택 사용');
+  await VT('settings', { enabled: false });
+  ok((await homeOf(S1)).village === null && (await VS('deposit', {}, S3)).s === 400, '마을 짓기 쉬기');
+  await VT('settings', { enabled: true });
+  const log9 = JSON.stringify((await call('GET', `/api/teacher/classrooms/${cid}/audit?kind=action`, null, T)).j.rows);
+  ok(log9.includes('준공식 — 분수 광장') && log9.includes('유리 보류') && !log9.includes('보건실'), '감사 로그: 마을 기록 (칭찬 내용은 안 남김)');
 
   r = await call('POST', `/api/teacher/students/${st[0].id}/reset-pin`, { pin: '12a4' }, T);
   ok(r.s === 400, '4자리 숫자가 아니면 거절', r.s);

@@ -1,18 +1,20 @@
 // 학생 포털: 나의 위드 빌리지 (홈+감정일기, 내 통장/은행, 상점, 감정 캘린더, 내 성장/아바타)
 
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents } from './api.js';
-import { renderAvatarSvg, renderVillageTree, renderWithCoin, SPECIES_OPTIONS, COLOR_OPTIONS } from './avatars.js';
+import { renderAvatarSvg, renderAvatarFull, renderAvatarPreview, renderVillageTree, renderWithCoin } from './avatars.js';
+import { renderWardrobe, bindWardrobe, tryOnItem } from './wardrobe.js';
 import { showToast, openModal, closeModal, showLevelUpModal, setGradeBandTheme, txTypeLabel } from './components.js';
 import { renderWork, workTabBadge, renderTitleProposalBox, bindStudentWork } from './studentWork.js';
+import { renderVillageTab, renderVillageHomeCard, villageTabBadge, bindVillage, renderGlassHint, updateGlassHint, askForMore } from './studentVillage.js';
 import { renderStudentTasks, bindStudentTasks, tasksTabBadge } from './studentTasks.js';
-import { SHOP_SECTIONS, AVATAR_SLOTS, AVATAR_ITEMS, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
+import { SHOP_SECTIONS, AVATAR_KINDS, avatarKindOf, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
 
 let sState = {
   presets: null,
   home: null,
   tab: 'home', // home | wallet | shop | calendar | growth
   shopFilter: 'title', // 칭호샵 | 쿠폰샵 | 매점 | 꾸미기 가게 (SHOP_SECTIONS의 id)
-  avatarSlotFilter: 'all', // 꾸미기 가게 안에서: all | hat | face | pet | bg
+  avatarSlotFilter: 'all', // 꾸미기 가게 안에서: all 또는 AVATAR_KINDS의 id
   selectedEmotions: [],
   intensity: 2,
   diaryContent: '',
@@ -45,7 +47,7 @@ export async function renderStudentPortal(container, { presets, onLogout }) {
     }
 
     connectEvents({ code: home.classroom.classCode }, (msg) => {
-      if (['economy_updated', 'shop_updated', 'roles_updated', 'settings_updated', 'diary_replied', 'tasks_updated'].includes(msg.eventType)) {
+      if (['economy_updated', 'shop_updated', 'roles_updated', 'settings_updated', 'diary_replied', 'tasks_updated', 'village_updated'].includes(msg.eventType)) {
         const tag = document.activeElement?.tagName;
         if (tag === 'INPUT' || tag === 'TEXTAREA') return;
         loadAndPaint(true);
@@ -61,12 +63,12 @@ export async function renderStudentPortal(container, { presets, onLogout }) {
 // 학년군별 탭 이름: 고학년은 게임 메뉴처럼
 function tabLabels(band, terms) {
   if (band === 'high') {
-    return { home: '🗺️ 오늘의 퀘스트', work: `⚒️ 나의 임무`, tasks: '📜 과제 퀘스트', wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
+    return { home: '🗺️ 오늘의 퀘스트', work: `⚒️ 나의 임무`, tasks: '📜 과제 퀘스트', village: '🏰 마을 짓기', wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
   }
   if (band === 'mid') {
-    return { home: '🏠 오늘의 마을', work: '💼 내 업무', tasks: '📚 과제', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+    return { home: '🏠 오늘의 마을', work: '💼 내 업무', tasks: '📚 과제', village: '🏘️ 마을 짓기', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
   }
-  return { home: '🏠 오늘의 마을', work: '🧹 내 역할', tasks: '📚 숙제', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+  return { home: '🏠 오늘의 마을', work: '🧹 내 역할', tasks: '📚 숙제', village: '🏘️ 마을 짓기', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
 }
 
 function paint(container, preset, onLogout, reload) {
@@ -82,6 +84,7 @@ function paint(container, preset, onLogout, reload) {
   if (sState.tab === 'home') bodyHtml = renderHome(preset, terms);
   else if (sState.tab === 'work') bodyHtml = renderWork(sState.home, terms);
   else if (sState.tab === 'tasks') bodyHtml = renderStudentTasks(sState.home);
+  else if (sState.tab === 'village') bodyHtml = renderVillageTab(sState.home);
   else if (sState.tab === 'wallet') bodyHtml = renderWallet(preset, terms);
   else if (sState.tab === 'shop') bodyHtml = renderShop(preset, terms);
   else if (sState.tab === 'calendar') bodyHtml = renderCalendar(preset, terms);
@@ -150,6 +153,7 @@ function paint(container, preset, onLogout, reload) {
         <button class="tab-btn ${sState.tab === 'home' ? 'active' : ''}" data-s-tab="home">${esc(tabs.home)}</button>
         <button class="tab-btn ${sState.tab === 'work' ? 'active' : ''}" data-s-tab="work">${esc(tabs.work)} ${workTabBadge(sState.home)}</button>
         <button class="tab-btn ${sState.tab === 'tasks' ? 'active' : ''}" data-s-tab="tasks">${esc(tabs.tasks)} ${tasksTabBadge(sState.home)}</button>
+        ${sState.home.village ? `<button class="tab-btn ${sState.tab === 'village' ? 'active' : ''}" data-s-tab="village">${esc(tabs.village)} ${villageTabBadge(sState.home)}</button>` : ''}
         <button class="tab-btn ${sState.tab === 'wallet' ? 'active' : ''}" data-s-tab="wallet">${esc(tabs.wallet)}</button>
         <button class="tab-btn ${sState.tab === 'shop' ? 'active' : ''}" data-s-tab="shop">${esc(tabs.shop)}</button>
         <button class="tab-btn ${sState.tab === 'calendar' ? 'active' : ''}" data-s-tab="calendar">
@@ -214,7 +218,7 @@ function renderHome(preset, terms) {
             <h2 style="margin:0;">💜 ${esc(terms.diaryTitle)}</h2>
             <p class="small text-muted" style="margin:4px 0 0;">${esc(terms.diarySubtitle)}</p>
           </div>
-          <span class="pill pill-lavender">작성 보상: +${classroom.diaryRewardXp} XP만</span>
+          <span class="pill pill-lavender">작성 보상: +${classroom.diaryRewardXp} XP${sState.home.village ? ' · 🪟 유리' : '만'}</span>
         </div>
 
         ${
@@ -269,6 +273,7 @@ function renderHome(preset, terms) {
               .join('')}
           </div>
           <textarea id="diary-text-area" class="textarea" placeholder="${esc(terms.diaryPlaceholder)}">${esc(sState.diaryContent)}</textarea>
+          ${renderGlassHint(sState.home)}
         </div>
 
         <label class="help-check-box mb-3">
@@ -305,6 +310,8 @@ function renderHome(preset, terms) {
               : `<p class="text-muted">아직 역할이 정해지지 않았어요. 선생님께 말씀드려 볼까요?</p>`
           }
         </div>
+
+        ${renderVillageHomeCard(sState.home)}
 
         <div class="card card-mint">
           <div class="flex-between">
@@ -485,7 +492,7 @@ function renderShop(preset, terms) {
   const slotFilter = section.id === 'avatar' ? sState.avatarSlotFilter : 'all';
   const items = shopItems
     .filter((i) => section.categories.includes(i.category))
-    .filter((i) => slotFilter === 'all' || i.avatarSlot === slotFilter);
+    .filter((i) => slotFilter === 'all' || avatarKindOf(i.avatarItemId) === slotFilter);
   const pendingIds = new Set(purchases.filter((p) => p.status === 'pending').map((p) => p.itemId));
 
   return `
@@ -501,10 +508,10 @@ function renderShop(preset, terms) {
     ${
       section.id === 'avatar'
         ? `<div class="flex-wrap mb-3" style="gap:6px;">
-            ${[{ id: 'all', label: '전체', icon: '🛍️' }, ...AVATAR_SLOTS]
+            ${[{ id: 'all', label: '전체', icon: '🛍️' }, ...AVATAR_KINDS]
               .map((sl) => `<button class="btn btn-sm ${slotFilter === sl.id ? 'btn-lavender' : 'btn-ghost'}" data-avatar-slot-filter="${sl.id}">${sl.icon} ${esc(sl.label)}</button>`)
               .join('')}
-            <span class="small text-soft" style="align-self:center;">그림은 내 아바타가 써 본 모습이에요</span>
+            <span class="small text-soft" style="align-self:center;">그림은 내 캐릭터가 입어 본 모습이에요</span>
           </div>`
         : ''
     }
@@ -524,10 +531,10 @@ function renderShop(preset, terms) {
             <div class="flex-between">
               ${
                 i.category === 'avatar' && i.avatarSlot
-                  ? renderAvatarSvg({ ...student.avatar, [i.avatarSlot]: i.avatarItemId }, 64)
+                  ? renderAvatarPreview({ ...student.avatar, [i.avatarSlot]: i.avatarItemId }, i.avatarSlot, 72)
                   : `<div class="shop-icon">${esc(i.icon)}</div>`
               }
-              ${i.category === 'avatar' ? `<span class="pill pill-lavender">${esc(i.icon)}</span>` : ''}
+              ${i.category === 'avatar' && i.avatarItemId ? `<button type="button" class="btn btn-ghost btn-sm" data-try-item="${esc(i.avatarItemId)}">👗 입어 보기</button>` : ''}
               ${i.category === 'snack' ? `<span class="pill ${soldOut ? 'pill-rose' : 'pill-peach'}">${soldOut ? '다 떨어짐' : `남은 개수 ${i.stock}`}</span>` : ''}
               ${i.category === 'privilege' ? '<span class="pill pill-butter">특별권</span>' : ''}
             </div>
@@ -633,55 +640,11 @@ function renderCalendar(preset) {
   `;
 }
 
-// 꾸미기 칸 하나(머리·얼굴·펫·배경): 가진 아이템만 고를 수 있고, 못 가진 개수는 알려 줘요
-function renderAvatarSlotPicker(student, owned, slot) {
-  const all = AVATAR_ITEMS.filter((a) => a.slot === slot.id);
-  const mine = all.filter((a) => owned.has(a.id));
-  const current = student.avatar[slot.id] || (slot.id === 'bg' ? 'cream' : null);
-  const base = slot.id === 'bg' ? { id: 'cream', name: '크림', icon: '🥛' } : { id: '', name: '없음', icon: '—' };
-  const options = [base, ...mine];
-  const locked = all.length - mine.length;
-  return `
-    <div class="field mb-2">
-      <label>${slot.icon} ${esc(slot.label)} <span class="small text-soft">(${mine.length}/${all.length})</span></label>
-      <div class="flex-wrap" style="gap:6px;">
-        ${options
-          .map((o) => {
-            const on = (current || '') === o.id;
-            return `<button type="button" class="btn btn-sm ${on ? 'btn-lavender' : 'btn-ghost'}" data-av-slot="${slot.id}" data-av-item="${esc(o.id)}">${esc(o.icon)} ${esc(o.name.replace(/ (펫|배경)$/, ''))}</button>`;
-          })
-          .join('')}
-        ${locked ? `<span class="pill" title="꾸미기 가게에서 살 수 있어요">🔒 ${locked}개 더</span>` : ''}
-      </div>
-    </div>`;
-}
-
 function renderGrowth(preset) {
   const { student, classroom } = sState.home;
-  const owned = new Set(student.ownedAvatarItems || []);
   return `
-    <div class="grid grid-2">
-      <div class="card">
-        <h3 style="margin:0 0 12px;">🧸 내 아바타 꾸미기</h3>
-        <div class="flex" style="justify-content:center;margin-bottom:16px;">
-          ${renderAvatarSvg(student.avatar, 132)}
-        </div>
-        <div class="field mb-2">
-          <label>캐릭터 친구 (무료 변경)</label>
-          <div class="flex-wrap" style="gap:6px;">
-            ${SPECIES_OPTIONS.map((sp) => `<button type="button" class="btn btn-sm ${student.avatar.species === sp.id ? 'btn-butter' : 'btn-ghost'}" data-av-species="${sp.id}">${sp.label}</button>`).join('')}
-          </div>
-        </div>
-        <div class="field mb-2">
-          <label>색깔</label>
-          <div class="flex-wrap" style="gap:8px;">
-            ${COLOR_OPTIONS.map((c) => `<button type="button" style="width:32px;height:32px;border-radius:50%;background:${c};border:3px solid ${student.avatar.bodyColor === c ? 'var(--peach)' : 'var(--surface)'};box-shadow:0 2px 6px rgba(0,0,0,0.12);cursor:pointer;" data-av-color="${c}"></button>`).join('')}
-          </div>
-        </div>
-        ${AVATAR_SLOTS.map((slot) => renderAvatarSlotPicker(student, owned, slot)).join('')}
-        <p class="small text-soft" style="margin:6px 0 0;">🛍️ 더 많은 모자·안경·펫·배경은 <b>가게 → 👒 꾸미기 가게</b>에서 위드로 살 수 있어요.</p>
-      </div>
-
+    ${renderWardrobe(sState.home)}
+    <div>
       <div class="stack">
         <div class="card card-mint">
           <h3 style="margin:0 0 10px;">🏷️ 내 칭호 선택</h3>
@@ -816,11 +779,16 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
       const text = btn.getAttribute('data-prompt-fill');
       ta.value = ta.value ? `${ta.value}\n${text} ` : `${text} `;
       sState.diaryContent = ta.value;
+      glassHint();
       ta.focus();
     });
   });
+  const glassHint = () => updateGlassHint(container, sState.home, sState.diaryContent, preset.prompts);
+  glassHint();
+  bindVillage(container, sState.home, reload);
   container.querySelector('#diary-text-area')?.addEventListener('input', (e) => {
     sState.diaryContent = e.target.value;
+    glassHint();
   });
   container.querySelector('#diary-help-check')?.addEventListener('change', (e) => {
     sState.needHelp = e.target.checked;
@@ -838,15 +806,24 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
           needHelp,
         },
       });
+      const glassTxt = res.glass?.state === 'earned' ? ' · 🪟 유리를 받았어요!' : '';
       if (res.leveledUp) {
         showLevelUpModal(res.newLevel, `Lv.${res.newLevel} 레벨 업!`);
       } else if (res.isNew) {
         const bonusTxt = res.streakBonusXp ? ` (연속 보너스 +${res.streakBonusXp} XP 포함!)` : '';
-        showToast(`오늘 마음을 기록했어요! +${res.xpAwarded} XP${bonusTxt}`, 'lavender', 3400);
+        showToast(`오늘 마음을 기록했어요! +${res.xpAwarded} XP${bonusTxt}${glassTxt}`, 'lavender', 3400);
       } else {
-        showToast('오늘 감정일기를 예쁘게 고쳤어요! 💜', 'lavender');
+        showToast(`오늘 감정일기를 예쁘게 고쳤어요! 💜${glassTxt}`, 'lavender');
       }
       await reload();
+      // 도움을 청한 일기에는 더 쓰라고 하지 않아요
+      if (res.glass?.state === 'retry' && !needHelp && !res.leveledUp) {
+        askForMore(res.glass, () => {
+          const ta = container.querySelector('#diary-text-area');
+          ta?.focus();
+          ta?.setSelectionRange(ta.value.length, ta.value.length);
+        });
+      }
     } catch (err) {
       showToast(err.message, 'peach');
     }
@@ -894,6 +871,14 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
     btn.addEventListener('click', () => {
       sState.avatarSlotFilter = btn.getAttribute('data-avatar-slot-filter');
       repaint();
+    });
+  });
+  container.querySelectorAll('[data-try-item]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      tryOnItem(sState.home.student, btn.getAttribute('data-try-item'));
+      sState.tab = 'growth';
+      repaint();
+      container.querySelector('#wardrobe')?.scrollIntoView({ block: 'start' });
     });
   });
   container.querySelectorAll('[data-buy-item]').forEach((btn) => {
@@ -969,19 +954,7 @@ function bindStudentListeners(container, preset, terms, reload, repaint) {
     showToast('꾸미기가 저장되었어요! ✨', 'lavender');
     reload();
   };
-  container.querySelectorAll('[data-av-species]').forEach((b) =>
-    b.addEventListener('click', () => saveAvatar({ species: b.getAttribute('data-av-species') }))
-  );
-  container.querySelectorAll('[data-av-color]').forEach((b) =>
-    b.addEventListener('click', () => saveAvatar({ bodyColor: b.getAttribute('data-av-color') }))
-  );
-  container.querySelectorAll('[data-av-slot]').forEach((b) =>
-    b.addEventListener('click', () => {
-      const slot = b.getAttribute('data-av-slot');
-      const id = b.getAttribute('data-av-item');
-      saveAvatar({ [slot]: slot === 'bg' ? id || 'cream' : id || null });
-    })
-  );
+  bindWardrobe(container, { home: sState.home, repaint, reload });
   container.querySelectorAll('[data-av-title]').forEach((b) =>
     b.addEventListener('click', () => saveAvatar({ selectedTitleId: b.getAttribute('data-av-title') }))
   );
@@ -1233,7 +1206,7 @@ function openPeerModal(peerId) {
   if (!p) return;
   openModal(`
     <div class="text-center">
-      <div class="flex" style="justify-content:center;">${renderAvatarSvg(p.avatar, 120)}</div>
+      <div class="flex" style="justify-content:center;">${renderAvatarFull(p.avatar, 230)}</div>
       <h3 style="margin:10px 0 4px;">${p.number}번 ${esc(p.name)}</h3>
       <div class="flex-wrap" style="justify-content:center;gap:6px;">
         <span class="pill pill-butter">Lv.${p.level}</span>

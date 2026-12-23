@@ -3,7 +3,7 @@
 // 2) 브라우저 단독 방식: localBackend.js를 가짜 localStorage로 시험
 // 3) 규칙표·화면 코드 문법 검사
 import { spawn } from 'node:child_process';
-import { cpSync, mkdtempSync, rmSync, readdirSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -115,6 +115,64 @@ failed += await runScenario(localCall, '브라우저 단독 방식 (Live Server)
   dm.applyDailyMathSettings(db, cls, { enabled: true, time: '08:30' });
   check(!dm.refreshDailyMath(db, id, cls, at(21, 8)) && dm.refreshDailyMath(db, id, cls, at(21, 9)), '일일수학: 정한 시각 전에는 안 나오고 뒤에 나옴');
   check(!dm.refreshDailyMath(db, id, cls, at(26, 9)), '일일수학: 주말에는 쉼');
+}
+
+// --- 캐릭터 꾸미기: 이름표(id)가 겹치지 않고, 모든 아이템·무료 모습에 그림이 준비되어 있는지 ---
+{
+  const load = (f) => import(pathToFileURL(path.join(ROOT, 'public/js', f)).href);
+  const p = await load('localPresets.js');
+  const { renderAvatarFull, renderAvatarSvg } = await load('avatars.js');
+  const all = [...p.AVATAR_ITEMS, ...p.AVATAR_SLOTS.flatMap((s) => (s.free || []).map((f) => ({ ...f, slot: s.id })))];
+  const seen = new Set();
+  const fail = (msg) => {
+    console.log(`   ❌ ${msg}`);
+    failed++;
+  };
+  for (const a of all) {
+    if (seen.has(a.id)) fail(`꾸미기 아이템 이름표가 겹쳐요: ${a.id}`);
+    seen.add(a.id);
+  }
+  for (const c of [...p.AVATAR_SLOTS.map((s) => [s.id, all.filter((a) => a.slot === s.id)]), ...p.AVATAR_FREE_PARTS.map((f) => [f.id, f.options])]) {
+    const [part, options] = c;
+    const pics = options.map((o) => renderAvatarFull({ [part]: o.id }));
+    if (new Set(pics).size !== options.length) fail(`그림이 없거나 똑같은 꾸미기가 있어요: ${part}`);
+    if (pics.some((x) => /undefined|NaN/.test(x))) fail(`그림에 빈 값이 있어요: ${part}`);
+  }
+  // 그림 파일이 실제로 있고, 모든 상품이 종류 버튼 하나에 들어 있는지
+  const { ART } = await load('avatarArt.js');
+  for (const name of Object.keys(ART)) if (!existsSync(path.join(ROOT, 'public/img/avatar', `${name}.webp`))) fail(`그림 파일이 없어요: ${name}`);
+  for (const a of p.AVATAR_ITEMS) {
+    const kind = p.AVATAR_KINDS.find((k) => k.id === p.avatarKindOf(a.id));
+    if (kind?.slot !== a.slot) fail(`종류가 잘못된 꾸미기 아이템이에요: ${a.id}`);
+  }
+  // 예전 가게: 없어진 상품은 내리고, 그림이 바뀐 상품은 가격만 지키고, 지운 상품은 그대로 둠
+  const adv = await load('advancedFeatures.js');
+  const shop = { classrooms: [{ id: 'c1', avatarCatalogVersion: 3 }], shopItems: [
+    { id: 'a', classroomId: 'c1', category: 'avatar', avatarItemId: 'astronaut', isActive: true },
+    { id: 'b', classroomId: 'c1', category: 'avatar', avatarItemId: 'cap', price: 999, name: '옛 이름', isActive: true },
+    { id: 'c', classroomId: 'c1', category: 'avatar', avatarItemId: 'crown', isActive: false },
+  ] };
+  let n = 0;
+  adv.seedAvatarCatalog(shop, () => `n${n++}`);
+  const [sa, sb, sc] = shop.shopItems;
+  if (sa.isActive || sb.price !== 999 || sb.name === '옛 이름' || sc.isActive || shop.shopItems.length !== p.AVATAR_ITEMS.length + 1) fail('예전 꾸미기 가게가 새 목록으로 바르게 바뀌지 않아요');
+  if (/undefined|NaN/.test(renderAvatarSvg(null) + renderAvatarSvg({ species: 'frog', bodyColor: '#D6F0D8' }))) fail('예전 동물 아바타가 새 캐릭터로 바뀌지 않아요');
+}
+
+// --- 대충 쓴 글 알아채기 · 건물 그림 ---
+{
+  const { runDiaryCheck } = await import('./diaryCheck.mjs');
+  const r = runDiaryCheck();
+  r.bad.forEach((b) => console.log(`   ❌ ${b}`));
+  failed += r.bad.length;
+  console.log(`[대충 쓴 글 알아채기] 단순한 답 ${r.lazy}문장, 성의 있는 글 ${r.real}문장 점검`);
+  const { BUILDING_TYPES } = await import(pathToFileURL(path.join(ROOT, 'public/js/village.js')).href);
+  const { renderBuilding } = await import(pathToFileURL(path.join(ROOT, 'public/js/villageArt.js')).href);
+  const pics = BUILDING_TYPES.flatMap((b) => [renderBuilding(b.type), renderBuilding(b.type, { pct: 40 })]);
+  if (pics.some((x) => /undefined|NaN/.test(x)) || new Set(pics).size !== pics.length) {
+    console.log('   ❌ 그림이 없거나 겹치는 건물이 있어요');
+    failed++;
+  }
 }
 
 // --- 3) 문법 검사 ---

@@ -14,6 +14,7 @@ import {
   normalizeDiaryEmotions,
   isNegativeEmotion,
   resolveEmotion,
+  demoLook,
 } from './localPresets.js';
 import * as adv from './advancedFeatures.js';
 import * as cf from './classFeatures.js';
@@ -21,14 +22,13 @@ import * as rw from './roleWork.js';
 import * as asg from './assignments.js';
 import * as dm from './dailyMath.js';
 import * as rec from './recurringTasks.js';
+import * as vil from './village.js';
 import * as audit from './auditLog.js';
 import * as pay from './payroll.js';
 import * as qp from './quickPresets.js';
 import { ensureDemoBandClasses } from './demoClasses.js';
 
 const STORAGE_KEY = 'with_village_local_db_v1';
-const AVATAR_SPECIES = ['fox', 'bunny', 'bear', 'cat', 'shiba', 'chick', 'panda', 'frog'];
-const AVATAR_COLORS = ['#FFD1B3', '#FFE0EB', '#EBD4BE', '#E8DEF8', '#FFE8B6', '#FFF3B0', '#EEF2F5', '#D6F0D8'];
 
 const listeners = new Set();
 
@@ -158,8 +158,8 @@ function seedLocalDb() {
       savingsBalance: ds.savings,
       streakCount: ds.num % 2 === 0 ? 3 : 2,
       selectedTitleId: ds.title,
-      avatar: { species: ds.species, bodyColor: ds.bodyColor, hat: ds.equipped.hat, pet: ds.equipped.pet, bg: ds.equipped.bg },
-      ownedAvatarItems: [...ds.ownedAvatar],
+      avatar: { species: ds.species, bodyColor: ds.bodyColor, hat: ds.equipped.hat, pet: ds.equipped.pet, bg: ds.equipped.bg, ...demoLook(ds.num).look },
+      ownedAvatarItems: [...ds.ownedAvatar, ...demoLook(ds.num).owned],
       createdAt: new Date().toISOString(),
     });
     for (let d = 1; d <= 2; d++) {
@@ -231,7 +231,7 @@ function seedLocalDb() {
 
 const demoCtx = { genId, secret: (pin) => ({ pin }) };
 
-const ensureNewTables = (db) => rec.ensureRecurringTable(dm.ensureDailyMathTables(db));
+const ensureNewTables = (db) => vil.ensureVillageTables(rec.ensureRecurringTable(dm.ensureDailyMathTables(db)));
 
 function loadDb() {
   try {
@@ -435,7 +435,7 @@ function makeStudent(classroomId, num, name, pin, idx) {
     savingsBalance: 0,
     streakCount: 0,
     selectedTitleId: 'villager',
-    avatar: { species: AVATAR_SPECIES[idx % AVATAR_SPECIES.length], bodyColor: AVATAR_COLORS[idx % AVATAR_COLORS.length], hat: null, pet: null, bg: 'cream' },
+    avatar: adv.starterAvatar(idx),
     ownedAvatarItems: [],
     createdAt: new Date().toISOString(),
   };
@@ -555,7 +555,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
   if (method === 'GET' && m) {
     const c = db.classrooms.find((x) => x.classCode.toLowerCase() === decodeURIComponent(m[1]).toLowerCase());
     if (!c) fail(404, '학급을 찾을 수 없어요.');
-    return computeBoard(db, c);
+    return { ...computeBoard(db, c), village: vil.publicVillage(db, c) };
   }
   if (method === 'POST' && pathname === '/api/student/login') {
     if (!isValidPin(body.pin)) fail(400, '4자리 숫자 비밀번호를 입력해 주세요.');
@@ -661,6 +661,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
       recurringTasks: rec.recurringView(db, cls),
       dailyMath: dm.teacherDailyMathView(db, cls),
       quickPresets: qp.quickPresetsOf(cls),
+      village: vil.teacherVillageView(db, cls),
       payroll: pay.payrollSettings(cls),
       shopItems: db.shopItems.filter((i) => i.classroomId === cls.id && i.isActive),
       purchases,
@@ -848,6 +849,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
         ex.xpAwarded = true;
         xpAwardedCount += 1;
       }
+      vil.syncBrick(db, genId, db.classrooms.find((c) => c.id === m[1]), stu.id, date, status);
     }
     saveDb(db);
     emitLocal('roles_updated', m[1]);
@@ -906,6 +908,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
       if (!db.students.some((s) => s.id === sid && s.classroomId === m[1])) continue;
       if (money) addTx(db, m[1], sid, money > 0 ? 'bonus' : 'fine', money, reason, t.id);
       if (xpAmt > 0) results.push({ studentId: sid, ...addXp(db, m[1], sid, xpAmt, 'praise', body.selTag, reason) });
+      if (money >= 0) vil.awardWild(db, genId, db.classrooms.find((c) => c.id === m[1]), sid, genId('prz')); // 선생님 칭찬 → 마을 짓기 ✨
     }
     saveDb(db);
     emitLocal('economy_updated', m[1]);
@@ -919,6 +922,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     if (orig.reversedById || orig.type === 'reversal') fail(409, '이미 취소되었거나 취소 기록입니다.');
     const rev = addTx(db, orig.classroomId, orig.studentId, 'reversal', -orig.amount, `[거래 취소] ${orig.reason}`, t.id, orig.id);
     orig.reversedById = rev.id;
+    vil.undoDecor(db, db.classrooms.find((c) => c.id === orig.classroomId), orig);
     saveDb(db);
     emitLocal('economy_updated', orig.classroomId);
     return { ok: true };
@@ -1055,6 +1059,15 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     emitLocal('economy_updated', cls.id);
     return results;
   }
+  // v1.9: 마을 짓기 (규칙은 village.js)
+  m = method === 'POST' && pathname.match(vil.TEACHER_VILLAGE_RE);
+  if (m) {
+    const cls = ownedCls(needTeacher(), m[1]);
+    const result = vil.teacherVillageAction(db, advCtx, cls, m[2], body);
+    saveDb(db);
+    emitLocal('village_updated', cls.id);
+    return result;
+  }
   // v1.7: 주기적 과제 (recurringTasks.js) · 일일수학 (dailyMath.js)
   m = pathname.match(/^\/api\/teacher\/classrooms\/([^/]+)\/recurring-tasks$/);
   if (method === 'POST' && m) {
@@ -1138,6 +1151,7 @@ async function handleLocalApiInner(path, options = {}, token = '') {
       work: rw.buildWorkView(db, classroom, student, today),
       assignments: asg.studentAssignmentsView(db, classroom, student),
       dailyMath: dm.studentDailyMathView(db, classroom, student),
+      village: vil.studentVillageView(db, classroom, student),
       titleProposals: db.titleProposals.filter((p) => p.studentId === student.id && p.status !== 'cancelled').sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)).slice(0, 10),
       todayDiary: diaries.find((d) => d.date === today) || null,
       diaries,
@@ -1170,6 +1184,14 @@ async function handleLocalApiInner(path, options = {}, token = '') {
     emitLocal('tasks_updated', classroom.id);
     emitLocal('economy_updated', classroom.id);
     return { submission: r.submission };
+  }
+  m = method === 'POST' && pathname.match(vil.STUDENT_VILLAGE_RE);
+  if (m) {
+    const { student, classroom } = needStudent();
+    const result = vil.studentVillageAction(db, advCtx, classroom, student, m[1], body);
+    saveDb(db);
+    emitLocal('village_updated', classroom.id);
+    return result;
   }
   if (method === 'POST' && pathname === '/api/student/daily-math/submit') {
     const { student, classroom } = needStudent();
@@ -1250,9 +1272,10 @@ async function handleLocalApiInner(path, options = {}, token = '') {
         if (br?.leveledUp) { xpRes.leveledUp = true; xpRes.newLevel = br.newLevel; }
       }
     }
+    const glass = vil.diaryGlass(db, genId, classroom, student, d, preset.prompts);
     saveDb(db);
     emitLocal('diary_updated', classroom.id);
-    return { diary: d, isNew, xpAwarded: isNew ? Number(classroom.diaryRewardXp || 10) + bonusXp : 0, streakBonusXp: bonusXp, leveledUp: Boolean(xpRes?.leveledUp), newLevel: xpRes?.newLevel || student.level, student: sanitizeStudent(db, student, true) };
+    return { diary: d, glass, isNew, xpAwarded: isNew ? Number(classroom.diaryRewardXp || 10) + bonusXp : 0, streakBonusXp: bonusXp, leveledUp: Boolean(xpRes?.leveledUp), newLevel: xpRes?.newLevel || student.level, student: sanitizeStudent(db, student, true) };
   }
 
   if (method === 'POST' && pathname === '/api/student/purchases') {
@@ -1283,8 +1306,6 @@ async function handleLocalApiInner(path, options = {}, token = '') {
 
   if (method === 'POST' && pathname === '/api/student/avatar') {
     const { student, classroom } = needStudent();
-    if (body.species && AVATAR_SPECIES.includes(body.species)) student.avatar.species = body.species;
-    if (body.bodyColor && /^#[0-9a-fA-F]{6}$/.test(body.bodyColor)) student.avatar.bodyColor = body.bodyColor;
     adv.applyAvatarPatch(student, body);
     if (body.selectedTitleId && adv.canSelectTitle(student, body.selectedTitleId, computeLevelFromXp(student.xp).level, TITLES)) {
       student.selectedTitleId = body.selectedTitleId;

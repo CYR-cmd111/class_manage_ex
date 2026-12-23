@@ -9,6 +9,7 @@
 // 학생 담당자가 한 일은 모두 감사 로그(auditLog.js)에 남아 선생님이 확인해요.
 
 import { advFail, localDate, shiftDate } from './advancedFeatures.js';
+import { awardWild } from './village.js';
 import { resolveRoleWork } from './localPresets.js';
 
 export function ensureAssignmentTables(db) {
@@ -152,6 +153,7 @@ export function reviewAssignment(db, ctx, cls, reviewer, target, action, body = 
 
   if (action === 'approve') {
     sub.status = 'approved';
+    awardWild(db, ctx.genId, cls, student.id, `task:${sub.id}`); // 마을 짓기 ✨
     const by = reviewer.type === 'student' ? ` (지급 담당 ${reviewer.name})` : '';
     if (a.rewardWid > 0) {
       const tx = ctx.addTx(cls.id, student.id, 'task', a.rewardWid, `과제 완료: ${a.title}${by}`, reviewer.id, sub.id);

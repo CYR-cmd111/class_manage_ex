@@ -11,6 +11,9 @@ import {
   STARTER_SHOP_ITEMS,
   SHOP_CATEGORIES,
   AVATAR_ITEMS,
+  AVATAR_SLOTS,
+  AVATAR_FREE_PARTS,
+  normalizeAvatar,
   AVATAR_CATALOG_VERSION,
   avatarShopItem,
   findAvatarItem,
@@ -133,12 +136,21 @@ export function seedShopSections(db, genId) {
   return changed;
 }
 
+export { starterAvatar } from './localPresets.js';
+
 // 꾸미기 아이템이 늘어나면 예전 학급 가게에도 새 아이템을 한 번만 채워 줘요
 // (선생님이 지운 아이템은 다시 넣지 않아요)
 export function seedAvatarCatalog(db, genId) {
   let changed = false;
   for (const cls of db.classrooms) {
     if ((cls.avatarCatalogVersion || 1) >= AVATAR_CATALOG_VERSION) continue;
+    // 그림이 바뀐 상품은 이름·설명을 새로 맞추고(가격은 선생님이 정한 그대로), 없어진 상품은 진열에서 내려요
+    db.shopItems.forEach((i) => {
+      if (i.classroomId !== cls.id || i.category !== 'avatar') return;
+      const a = findAvatarItem(i.avatarItemId);
+      if (a) Object.assign(i, { name: a.name, icon: a.icon, description: a.description, avatarSlot: a.slot });
+      else i.isActive = false;
+    });
     const have = new Set(db.shopItems.filter((i) => i.classroomId === cls.id && i.category === 'avatar').map((i) => i.avatarItemId));
     AVATAR_ITEMS.forEach((a) => {
       if (!have.has(a.id)) db.shopItems.push({ id: genId('item'), classroomId: cls.id, ...avatarShopItem(a), isActive: true });
@@ -159,18 +171,22 @@ export function buildAvatarShopItemFromBody(body) {
 }
 
 // 학생이 아바타를 바꿀 때: 그 칸(slot)에 맞는, 자기가 가진 아이템만 낄 수 있어요
+// 피부와 기본 모습은 누구나 쓸 수 있어요
 export function applyAvatarPatch(student, body) {
   const owned = new Set(student.ownedAvatarItems || []);
-  for (const slot of ['hat', 'face', 'pet']) {
-    if (body[slot] === undefined) continue;
-    const v = body[slot];
-    if (v === null || v === '') student.avatar[slot] = null;
-    else if (owned.has(v) && findAvatarItem(v)?.slot === slot) student.avatar[slot] = v;
+  const next = normalizeAvatar(student.avatar);
+  for (const part of AVATAR_FREE_PARTS) {
+    if (part.options.some((o) => o.id === body[part.id])) next[part.id] = body[part.id];
   }
-  if (body.bg !== undefined) {
-    if (body.bg === 'cream') student.avatar.bg = 'cream';
-    else if (owned.has(body.bg) && findAvatarItem(body.bg)?.slot === 'bg') student.avatar.bg = body.bg;
+  for (const slot of AVATAR_SLOTS) {
+    const v = body[slot.id];
+    if (v === undefined) continue;
+    const free = slot.free || [];
+    if (v === null || v === '') next[slot.id] = free[0]?.id || null;
+    else if (free.some((f) => f.id === v)) next[slot.id] = v;
+    else if (owned.has(v) && findAvatarItem(v)?.slot === slot.id) next[slot.id] = v;
   }
+  student.avatar = next;
 }
 
 // 구매 신청 전에 확인: 이미 가진 칭호·꾸미기는 다시 못 사고, 같은 것을 두 번 신청하지 않아요
@@ -194,7 +210,7 @@ export function grantApprovedPurchase(student, purchase) {
   if (purchase.category === 'avatar' && purchase.avatarItemId) {
     if (!student.ownedAvatarItems) student.ownedAvatarItems = [];
     if (!student.ownedAvatarItems.includes(purchase.avatarItemId)) student.ownedAvatarItems.push(purchase.avatarItemId);
-    if (purchase.avatarSlot && student.avatar) student.avatar[purchase.avatarSlot] = purchase.avatarItemId;
+    if (purchase.avatarSlot && student.avatar) student.avatar = { ...normalizeAvatar(student.avatar), [purchase.avatarSlot]: purchase.avatarItemId };
   }
   if (purchase.category === 'title') {
     const id = shopTitleId(purchase.itemId);
