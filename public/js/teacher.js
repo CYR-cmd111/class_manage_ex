@@ -1239,7 +1239,7 @@ function renderSettingsTab(dash, preset) {
             <input type="checkbox" name="allowStudentPinChange" ${cls.allowStudentPinChange ? 'checked' : ''} style="width:18px;height:18px;" /> 학생이 스스로 4자리 비밀번호 변경 허용
           </label>
           <div class="field">
-            <label>오늘의 한 줄 공지 (전자칠판/학생 홈 표시)</label>
+            <label>오늘의 한 줄 공지 (전자칠판/학생 화면 위쪽에 표시)</label>
             <input name="todayNotice" class="input" value="${esc(cls.todayNotice || '')}" />
           </div>
           <div class="grid grid-2">

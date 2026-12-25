@@ -1,18 +1,18 @@
 // 학생 포털: 나의 위드 빌리지 (홈+감정일기, 내 통장/은행, 상점, 감정 캘린더, 내 성장/아바타)
 
 import { api, esc, formatNum, formatDateTime, connectEvents, disconnectEvents } from './api.js';
-import { renderAvatarSvg, renderAvatarFull, renderVillageTree, renderWithCoin } from './avatars.js';
+import { renderAvatarSvg, renderAvatarFull, renderWithCoin } from './avatars.js';
 import { renderWardrobe, bindWardrobe, renderAvatarShop } from './wardrobe.js';
 import { showToast, openModal, closeModal, showLevelUpModal, setGradeBandTheme, txTypeLabel } from './components.js';
 import { renderWork, workTabBadge, renderTitleProposalBox, bindStudentWork } from './studentWork.js';
-import { renderVillageTab, renderVillageHomeCard, villageTabBadge, bindVillage, renderGlassHint, updateGlassHint, askForMore } from './studentVillage.js';
+import { renderVillageTab, villageTabBadge, bindVillage, renderGlassHint, updateGlassHint, askForMore } from './studentVillage.js';
 import { renderStudentTasks, bindStudentTasks, tasksTabBadge } from './studentTasks.js';
 import { SHOP_SECTIONS, shopTitleId, resolveEmotion, makeCustomEmotion, CUSTOM_EMOTION_EMOJIS, CUSTOM_EMOTION_MAX_LABEL } from './localPresets.js';
 
 let sState = {
   presets: null,
   home: null,
-  tab: 'home', // home | wallet | shop | calendar | growth
+  tab: 'home', // home | work | tasks | village | wallet | shop | growth | friends | fame
   shopFilter: 'title', // 칭호샵 | 쿠폰샵 | 매점 | 꾸미기 가게 (SHOP_SECTIONS의 id)
   selectedEmotions: [],
   intensity: 2,
@@ -62,12 +62,12 @@ export async function renderStudentPortal(container, { presets, onLogout }) {
 // 학년군별 탭 이름: 고학년은 게임 메뉴처럼
 function tabLabels(band, terms) {
   if (band === 'high') {
-    return { home: '🗺️ 오늘의 퀘스트', work: `⚒️ 나의 임무`, tasks: '📜 과제 퀘스트', village: '🏰 마을 짓기', wallet: `💰 ${terms.wallet}`, shop: `🛒 ${terms.shop}`, calendar: '📅 마음 기록', growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
+    return { home: '🗺️ 오늘의 퀘스트', tasks: '📜 과제 퀘스트', village: '🏰 마을 짓기', shop: `🛒 ${terms.shop}`, growth: '⚔️ 나의 STATUS', friends: '🛡️ 우리반 친구들', fame: '🏆 명예의 전당' };
   }
   if (band === 'mid') {
-    return { home: '🏠 오늘의 마을', work: '💼 내 업무', tasks: '📚 과제', village: '🏘️ 마을 짓기', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+    return { home: '🏠 오늘의 마을', tasks: '📚 과제', village: '🏘️ 마을 짓기', shop: `🛍️ ${terms.shop}`, growth: '📊 나의 STATUS', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
   }
-  return { home: '🏠 오늘의 마을', work: '🧹 내 역할', tasks: '📚 숙제', village: '🏘️ 마을 짓기', wallet: `📒 ${terms.wallet}`, shop: `🛍️ ${terms.shop}`, calendar: '📅 마음 달력', growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
+  return { home: '🏠 오늘의 마을', tasks: '📚 숙제', village: '🏘️ 마을 짓기', shop: `🛍️ ${terms.shop}`, growth: '✨ 나의 성장', friends: '👫 우리반 친구들', fame: '🏆 명예의 전당' };
 }
 
 function paint(container, preset, onLogout, reload) {
@@ -81,13 +81,14 @@ function paint(container, preset, onLogout, reload) {
 
   let bodyHtml = '';
   if (sState.tab === 'home') bodyHtml = renderHome(preset, terms);
-  else if (sState.tab === 'work') bodyHtml = renderWork(sState.home, terms);
+  else if (sState.tab === 'work') {
+    bodyHtml = `<button type="button" class="btn btn-ghost btn-sm mb-2" data-quick-tab="home">← ${esc(tabs.home)}</button>${renderWork(sState.home, terms)}`;
+  }
   else if (sState.tab === 'tasks') bodyHtml = renderStudentTasks(sState.home);
   else if (sState.tab === 'village') bodyHtml = renderVillageTab(sState.home);
   else if (sState.tab === 'wallet') bodyHtml = renderWallet(preset, terms);
   else if (sState.tab === 'shop') bodyHtml = renderShop(preset, terms);
-  else if (sState.tab === 'calendar') bodyHtml = renderCalendar(preset, terms);
-  else if (sState.tab === 'growth') bodyHtml = renderStatusBoard(preset, terms) + renderGrowth(preset, terms);
+  else if (sState.tab === 'growth') bodyHtml = renderStatusBoard(preset, terms) + renderCalendar(preset) + renderGrowth(preset, terms);
   else if (sState.tab === 'friends') bodyHtml = renderFriends();
   else if (sState.tab === 'fame') bodyHtml = renderFame();
 
@@ -126,6 +127,10 @@ function paint(container, preset, onLogout, reload) {
           </div>
           <div class="progress-track xp-track"><div class="progress-fill" style="width:${xpPct}%;"></div></div>
         </div>
+        <div class="profile-actions">
+          <button type="button" class="profile-action" data-open-wardrobe><span aria-hidden="true">👕</span>아바타 꾸미기</button>
+          <button type="button" class="profile-action ${sState.tab === 'wallet' ? 'active' : ''}" data-s-tab="wallet"><span aria-hidden="true">💰</span>${esc(terms.wallet)}</button>
+        </div>
         <div class="profile-stats">
           <div class="stat-chip">
             ${renderWithCoin(32)}
@@ -148,17 +153,14 @@ function paint(container, preset, onLogout, reload) {
         </div>
       </div>
 
+      ${classroom.todayNotice ? `<div class="student-notice" role="note"><span class="student-notice-label">📢 오늘의 공지</span><span class="student-notice-text">${esc(classroom.todayNotice)}</span></div>` : ''}
+
       <div class="tabs">
-        <button class="tab-btn ${sState.tab === 'home' ? 'active' : ''}" data-s-tab="home">${esc(tabs.home)}</button>
-        <button class="tab-btn ${sState.tab === 'work' ? 'active' : ''}" data-s-tab="work">${esc(tabs.work)} ${workTabBadge(sState.home)}</button>
+        <button class="tab-btn ${['home', 'work'].includes(sState.tab) ? 'active' : ''}" data-s-tab="home">${esc(tabs.home)}</button>
         <button class="tab-btn ${sState.tab === 'tasks' ? 'active' : ''}" data-s-tab="tasks">${esc(tabs.tasks)} ${tasksTabBadge(sState.home)}</button>
         ${sState.home.village ? `<button class="tab-btn ${sState.tab === 'village' ? 'active' : ''}" data-s-tab="village">${esc(tabs.village)} ${villageTabBadge(sState.home)}</button>` : ''}
-        <button class="tab-btn ${sState.tab === 'wallet' ? 'active' : ''}" data-s-tab="wallet">${esc(tabs.wallet)}</button>
         <button class="tab-btn ${sState.tab === 'shop' ? 'active' : ''}" data-s-tab="shop">${esc(tabs.shop)}</button>
-        <button class="tab-btn ${sState.tab === 'calendar' ? 'active' : ''}" data-s-tab="calendar">
-          ${esc(tabs.calendar)} ${unreadReply ? `<span class="tab-dot">♥</span>` : ''}
-        </button>
-        <button class="tab-btn ${sState.tab === 'growth' ? 'active' : ''}" data-s-tab="growth">${esc(tabs.growth)}</button>
+        <button class="tab-btn ${sState.tab === 'growth' ? 'active' : ''}" data-s-tab="growth">${esc(tabs.growth)} ${unreadReply ? `<span class="tab-dot">♥</span>` : ''}</button>
         <button class="tab-btn ${sState.tab === 'friends' ? 'active' : ''}" data-s-tab="friends">${esc(tabs.friends)}</button>
         <button class="tab-btn ${sState.tab === 'fame' ? 'active' : ''}" data-s-tab="fame">${esc(tabs.fame)}</button>
       </div>
@@ -175,9 +177,12 @@ function paint(container, preset, onLogout, reload) {
     sState.tab = 'home';
     paint(container, preset, onLogout, reload);
   });
-  container.querySelector('#s-avatar-click')?.addEventListener('click', () => {
-    sState.tab = 'growth';
-    paint(container, preset, onLogout, reload);
+  container.querySelectorAll('#s-avatar-click, [data-open-wardrobe]').forEach((el) => {
+    el.addEventListener('click', () => {
+      sState.tab = 'growth';
+      paint(container, preset, onLogout, reload);
+      container.querySelector('#wardrobe')?.scrollIntoView({ block: 'start' });
+    });
   });
   container.querySelectorAll('[data-peer]').forEach((btn) => {
     btn.addEventListener('click', () => openPeerModal(btn.getAttribute('data-peer')));
@@ -193,8 +198,7 @@ function paint(container, preset, onLogout, reload) {
 }
 
 function renderHome(preset, terms) {
-  const { classroom, role, todayCheck, todayDiary, board } = sState.home;
-  const treePct = Math.min(100, Math.round((board.totalClassXp / Math.max(1, board.missionGoalXp)) * 100));
+  const { classroom, role, todayCheck, todayDiary } = sState.home;
   const checkBadge =
     todayCheck?.status === 'done'
       ? `<span class="pill pill-mint">오늘 완료! ✅</span>`
@@ -207,8 +211,6 @@ function renderHome(preset, terms) {
       : `<span class="pill pill-butter">오늘 역할 대기 중</span>`;
 
   return `
-    ${classroom.todayNotice ? `<div class="notice-banner"><span>📢</span><span>${esc(classroom.todayNotice)}</span></div>` : ''}
-
     <div class="grid grid-2" style="align-items:start;">
       <!-- 핵심: 오늘의 감정일기 칸 (항상 보임!) -->
       <div class="card card-diary" style="grid-column: span 1;">
@@ -286,7 +288,7 @@ function renderHome(preset, terms) {
         <p class="small text-soft text-center mt-1" style="margin-bottom:0;">🔒 일기는 나와 선생님만 볼 수 있어요. 친구에게는 보이지 않아요!</p>
       </div>
 
-      <!-- 오른쪽 컬럼: 오늘의 미션(중·고) · 1인 1역 · 우리 반 나무 -->
+      <!-- 오른쪽 컬럼: 오늘의 미션(중·고) · 1인 1역 -->
       <div class="stack">
         ${classroom.gradeBand === 'low' ? '' : renderDailyQuests(classroom, role, todayCheck, todayDiary)}
         <div class="card card-economy">
@@ -304,37 +306,10 @@ function renderHome(preset, terms) {
                     <span class="pill pill-mint">수행 시 +${role.baseXp} XP</span>
                     <span class="pill">급여일: ${esc(classroom.payDayLabel)}</span>
                   </div>
-                  <button type="button" class="btn btn-primary btn-sm btn-block mt-2" data-quick-tab="work">${esc(role.icon)} 내 업무 화면 열기 →</button>
+                  <button type="button" class="btn btn-primary btn-sm btn-block mt-2" data-quick-tab="work">${esc(role.icon)} 내 업무 화면 열기 → ${workTabBadge(sState.home)}</button>
                 </div>`
               : `<p class="text-muted">아직 역할이 정해지지 않았어요. 선생님께 말씀드려 볼까요?</p>`
           }
-        </div>
-
-        ${renderVillageHomeCard(sState.home)}
-
-        <div class="card card-mint">
-          <div class="flex-between">
-            <div>
-              <h3 style="margin:0;">🌳 ${esc(board.missionTitle)}</h3>
-              <p class="small text-muted" style="margin:4px 0 8px;">우리 반이 함께 모은 힘: <b>${treePct}%</b></p>
-              <span class="pill pill-mint">함께 자라는 마을 나무</span>
-            </div>
-            ${renderVillageTree(treePct, 118)}
-          </div>
-          <div class="progress-track mt-2"><div class="progress-fill" style="width:${treePct}%;"></div></div>
-        </div>
-
-        <div class="grid grid-2">
-          <button type="button" class="card text-center" style="cursor:pointer;" data-quick-tab="shop">
-            <div style="font-size:2rem;">🛍️</div>
-            <div class="font-bold mt-1">${esc(terms.shop)} 가기</div>
-            <div class="small text-muted">위드로 보상·아이템 구매</div>
-          </button>
-          <button type="button" class="card text-center" style="cursor:pointer;" data-quick-tab="growth">
-            <div style="font-size:2rem;">🧸</div>
-            <div class="font-bold mt-1">아바타 꾸미기</div>
-            <div class="small text-muted">머리·옷·모자·칭호 바꾸기</div>
-          </button>
         </div>
       </div>
     </div>
@@ -602,7 +577,7 @@ function renderCalendar(preset) {
   }
 
   return `
-    <div class="card card-diary">
+    <div class="card card-diary mb-3">
       <div class="flex-between mb-3">
         <button class="btn btn-ghost btn-sm" id="cal-prev-btn">← 이전 달</button>
         <h3 style="margin:0;">📅 ${year}년 ${month + 1}월 나의 마음 달력</h3>

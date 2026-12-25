@@ -128,6 +128,7 @@ html[data-theme="mid"] .profile-name,
 html[data-theme="mid"] .tab-btn,
 html[data-theme="mid"] .btn,
 html[data-theme="mid"] .stat-chip-value,
+html[data-theme="mid"] .profile-action,
 html[data-theme="mid"] .kpi-value,
 html[data-theme="mid"] .quest-count,
 html[data-theme="mid"] .quest-reward,
@@ -152,9 +153,11 @@ html[data-theme="mid"] .kpi-card {
 }
 html[data-theme="mid"] .card-soft,
 html[data-theme="mid"] .list-row,
-html[data-theme="mid"] .stat-chip {
+html[data-theme="mid"] .stat-chip,
+html[data-theme="mid"] .profile-action {
   border: 2px solid var(--ink);
 }
+html[data-theme="mid"] .profile-action.active { background: var(--butter); }
 html[data-theme="mid"] .card-diary { background: #f1edff; }
 html[data-theme="mid"] .card-economy { background: #fff6d6; }
 html[data-theme="mid"] .card-mint { background: #e2f8ec; }
@@ -265,6 +268,7 @@ html[data-theme="mid"] .pin-dot { border-color: var(--ink); }
 html[data-theme="mid"] .student-tile:hover { box-shadow: var(--shadow-sm); border-color: var(--ink); }
 html[data-theme="mid"] .shop-icon { border: 2px solid var(--ink); background: var(--butter-soft); }
 html[data-theme="mid"] .notice-banner { border: 2px solid var(--ink); background: var(--butter); color: var(--ink); }
+html[data-theme="mid"] .student-notice { border: 2.5px solid var(--ink); background: #ff9ebb; color: var(--ink); box-shadow: var(--shadow-sm); }
 html[data-theme="mid"] .reply-note { background: #fff6d6; border-color: var(--ink); }
 html[data-theme="mid"] .toast { background: var(--ink); border: 2px solid #fff; }
 html[data-theme="mid"] .levelup-badge { background: var(--butter); color: var(--ink); border: 3px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); font-size: 2.2rem; }
@@ -349,6 +353,7 @@ html[data-theme="high"] .profile-name,
 html[data-theme="high"] .tab-btn,
 html[data-theme="high"] .btn,
 html[data-theme="high"] .stat-chip-value,
+html[data-theme="high"] .profile-action,
 html[data-theme="high"] .kpi-value,
 html[data-theme="high"] .quest-count,
 html[data-theme="high"] .quest-reward,
@@ -417,6 +422,15 @@ html[data-theme="high"] .title-pill {
 }
 html[data-theme="high"] .xp-next { color: var(--mana); }
 html[data-theme="high"] .stat-chip-value { color: var(--gold); font-size: 1.4rem; }
+html[data-theme="high"] .profile-action {
+  background: rgba(90, 77, 214, 0.28);
+  border: 1.5px solid var(--edge-bright);
+}
+html[data-theme="high"] .profile-action:hover,
+html[data-theme="high"] .profile-action.active {
+  border-color: var(--gold);
+  color: var(--gold);
+}
 
 /* 마나 XP 게이지: 칸이 나뉜 빛나는 막대 */
 html[data-theme="high"] .progress-track {
@@ -573,6 +587,8 @@ html[data-theme="high"] .shop-icon { background: rgba(255, 201, 64, 0.08); borde
 html[data-theme="high"] .prompt-chip { background: rgba(157, 140, 255, 0.1); border-color: rgba(157, 140, 255, 0.5); color: var(--lavender-dark); }
 html[data-theme="high"] .help-check-box { background: rgba(255, 92, 147, 0.08); border-color: rgba(255, 92, 147, 0.5); color: #ff9fc0; }
 html[data-theme="high"] .notice-banner { background: rgba(255, 201, 64, 0.1); border: 1.5px solid rgba(255, 201, 64, 0.45); color: #ffe39a; border-radius: 6px; }
+html[data-theme="high"] .student-notice { border: 1.5px solid #ffe39a; background: linear-gradient(90deg, #ffc940 0%, #ffb02e 100%); color: #2a1700; border-radius: 8px; box-shadow: 0 0 16px rgba(255, 201, 64, 0.35); }
+html[data-theme="high"] .student-notice-label { background: #2a1700; color: #ffe39a; }
 html[data-theme="high"] .reply-note { background: rgba(255, 201, 64, 0.08); border-color: rgba(255, 201, 64, 0.4); }
 html[data-theme="high"] .reply-note-title { color: var(--gold); }
 html[data-theme="high"] .amt-minus { color: #ff86ad; }

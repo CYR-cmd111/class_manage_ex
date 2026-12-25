@@ -1,4 +1,4 @@
-// 학생 화면 v1.9: '🏘️ 마을 짓기' 탭 · 홈의 마을 카드 · 감정일기 유리 안내
+// 학생 화면 v1.9: '🏘️ 마을 짓기' 탭 · 감정일기 유리 안내
 // student.js가 그리는 화면 안에 끼워 넣는 조각들입니다. (규칙은 village.js)
 
 import { api, esc, formatNum } from './api.js';
@@ -35,25 +35,6 @@ function depositBox(v) {
   if (v.current?.ready) return `${bag}<p class="font-bold" style="margin:12px 0 0;">🎉 재료가 다 모였어요! 선생님이 준공식을 열면 건물이 공개돼요.</p>`;
   if (!v.current) return `${bag}<p class="small text-muted" style="margin:12px 0 0;">재료는 사라지지 않아요. 다음 건물이 정해지면 넣을 수 있어요.</p>`;
   return `${bag}<button type="button" class="btn btn-primary btn-block mt-2" data-vl-deposit ${n ? '' : 'disabled'}>${n ? `마을에 넣기 (${n}개)` : '아직 넣을 재료가 없어요'}</button>`;
-}
-
-// 홈 화면: 작은 마을 카드
-export function renderVillageHomeCard(home) {
-  const v = home.village;
-  if (!v) return '';
-  const c = v.current;
-  return `
-    <div class="card">
-      <div class="flex-between" style="gap:12px;">
-        <div style="min-width:0;">
-          <h3 style="margin:0;">🏘️ ${c ? `${esc(c.name)} 짓는 중` : v.vote ? '다음 건물을 골라요' : '우리 반 마을'}</h3>
-          <p class="small text-muted" style="margin:4px 0 0;">${c ? `우리 반이 함께 <b>${c.pct}%</b> 지었어요.` : v.vote ? (v.myVote ? '투표했어요! 결과를 기다려요.' : '마을 짓기에서 투표할 수 있어요.') : '건물을 모두 완성했어요!'}</p>
-        </div>
-        ${c ? renderBuilding(c.type, { pct: c.pct, size: 92 }) : ''}
-      </div>
-      <div class="mt-2">${depositBox(v)}</div>
-      <button type="button" class="btn btn-ghost btn-sm btn-block mt-2" data-quick-tab="village">마을 둘러보기</button>
-    </div>`;
 }
 
 function renderVote(v) {

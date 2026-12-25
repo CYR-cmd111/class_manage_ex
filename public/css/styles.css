@@ -473,7 +473,7 @@ button, input, textarea, select {
 /* Student Profile Banner */
 .profile-banner {
   display: grid;
-  grid-template-columns: auto 1fr auto;
+  grid-template-columns: auto 1fr auto auto;
   gap: 18px;
   align-items: center;
   background: linear-gradient(135deg, #fffdf9 0%, #fff4e4 55%, #eef9f4 100%);
@@ -487,6 +487,7 @@ button, input, textarea, select {
   .profile-banner {
     grid-template-columns: auto 1fr;
   }
+  .profile-actions,
   .profile-stats {
     grid-column: 1 / -1;
     display: flex !important;
@@ -508,10 +509,32 @@ html[data-grade="low"] .profile-avatar-box {
   width: 112px;
   height: 112px;
 }
-.profile-stats {
+.profile-stats,
+.profile-actions {
   display: grid;
   gap: 10px;
+  align-self: stretch;
 }
+.profile-action {
+  flex: 1;
+  min-height: 44px;
+  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 2px solid var(--border);
+  border-radius: 18px;
+  background: #ffffff;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.95rem;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.profile-action:hover { border-color: var(--butter-dark); }
+.profile-action.active { border-color: var(--butter-dark); background: #fff6dc; }
 .stat-chip {
   background: #ffffff;
   border: 2px solid var(--border);
@@ -1094,6 +1117,32 @@ html[data-grade="low"] .emotion-emoji {
   margin-bottom: 16px;
 }
 
+/* 학생 화면: XP 창과 기능 목록 사이의 공지 */
+.student-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+  padding: 14px 18px;
+  border: 2px solid #f0a63a;
+  border-radius: 18px;
+  background: #ffd15c;
+  color: #4a3208;
+  font-size: 1.1rem;
+  font-weight: 800;
+}
+.student-notice-label {
+  flex-shrink: 0;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #ffffff;
+  font-size: 0.9rem;
+}
+.student-notice-text { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 680px) {
+  .student-notice { flex-direction: column; align-items: flex-start; gap: 8px; }
+}
+
 /* Divider */
 .divider {
   height: 2px;
@@ -1493,3 +1542,9 @@ button.quest-row:not([disabled]):hover { filter: brightness(0.97); }
 .vl-option:disabled { opacity: 0.55; cursor: not-allowed; }
 .vl-built { width: 100%; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 8px 12px 8px 8px; font: inherit; color: var(--text); text-align: left; background: var(--surface); border: 2px solid var(--border); border-radius: var(--radius-md); cursor: pointer; }
 .vl-option:focus-visible, .vl-built:focus-visible { outline: 3px solid var(--lavender-dark); outline-offset: 2px; }
+
+/* XP 창의 아바타 꾸미기 버튼으로 왔을 때 제목이 가려지지 않게 */
+#wardrobe { scroll-margin-top: 44px; }
+
+/* 마음 달력은 나의 STATUS 안에 있어서 넓은 화면에서도 너무 커지지 않게 */
+.calendar-grid { max-width: 600px; margin-inline: auto; }
