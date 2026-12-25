@@ -171,6 +171,13 @@ failed += await runScenario(localCall, '브라우저 단독 방식 (Live Server)
   const { BUILDING_TYPES } = await import(pathToFileURL(path.join(ROOT, 'public/js/village.js')).href);
   const { renderBuilding } = await import(pathToFileURL(path.join(ROOT, 'public/js/villageArt.js')).href);
   const pics = BUILDING_TYPES.flatMap((b) => [renderBuilding(b.type), renderBuilding(b.type, { pct: 40 })]);
+  const { VILLAGE_IMG } = await import(pathToFileURL(path.join(ROOT, 'public/js/villageImages.js')).href);
+  for (const n of Object.keys(VILLAGE_IMG)) {
+    if (!existsSync(path.join(ROOT, 'public/img/village', `${n}.webp`))) {
+      console.log(`   ❌ 마을 그림 파일이 없어요: ${n}.webp`);
+      failed++;
+    }
+  }
   if (pics.some((x) => /undefined|NaN/.test(x)) || new Set(pics).size !== pics.length) {
     console.log('   ❌ 그림이 없거나 겹치는 건물이 있어요');
     failed++;

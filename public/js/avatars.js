@@ -1,3 +1,4 @@
+import { villageImage } from './villageImages.js';
 import { normalizeAvatar, findAvatarItem } from './localPresets.js';
 import { ART } from './avatarArt.js';
 // 위드 빌리지 — 귀여운 파스텔 인라인 SVG 마을/캐릭터/나무/화폐 에셋
@@ -13,142 +14,28 @@ export function renderWithCoin(size = 24) {
 }
 
 export function renderVillageBannerSvg() {
+  // 뒤에 작게 놓을 건물 → 앞에 크게 놓을 건물 순서
+  const items = [
+    ['cinema', 390, 306, 0.5], ['bakery', 1146, 306, 0.5],
+    ['library', 204, 326, 0.62], ['fountain', 575, 326, 0.6], ['park', 962, 326, 0.62], ['clocktower', 1330, 326, 0.58],
+    ['tree5', 768, 326, 0.5],
+  ];
   return `
-    <svg viewBox="0 0 1000 180" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMax slice">
-      <defs>
-        <linearGradient id="hillBack" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#D4F0DC"/>
-          <stop offset="100%" stop-color="#B6E3C6"/>
-        </linearGradient>
-        <linearGradient id="hillFront" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#C8EFC8"/>
-          <stop offset="100%" stop-color="#9BD9B0"/>
-        </linearGradient>
-      </defs>
-      <!-- Sun -->
-      <circle cx="885" cy="48" r="28" fill="#FFE899"/>
-      <circle cx="885" cy="48" r="38" fill="#FFE899" opacity="0.35"/>
-      <!-- Soft Clouds -->
-      <g fill="#FFFFFF" opacity="0.92">
-        <ellipse cx="145" cy="42" rx="34" ry="16"/>
-        <ellipse cx="170" cy="36" rx="22" ry="14"/>
-        <ellipse cx="122" cy="44" rx="18" ry="11"/>
-        <ellipse cx="520" cy="30" rx="28" ry="12"/>
-        <ellipse cx="542" cy="24" rx="18" ry="10"/>
-        <ellipse cx="730" cy="52" rx="26" ry="11"/>
-      </g>
-      <!-- Back Hill -->
-      <path d="M0 120 Q240 45 520 110 T1000 95 L1000 180 L0 180 Z" fill="url(#hillBack)"/>
-      <!-- House 1 (Peach) -->
-      <g transform="translate(110, 62)">
-        <rect x="0" y="28" width="66" height="46" rx="8" fill="#FFF7EE" stroke="#E4CFC0" stroke-width="2.5"/>
-        <path d="M-8 31 L33 -2 L74 31 Z" fill="#FF9E8A" stroke="#E67A66" stroke-width="2.5" stroke-linejoin="round"/>
-        <rect x="24" y="47" width="18" height="27" rx="6" fill="#D9A87E"/>
-        <circle cx="38" cy="61" r="2" fill="#FFF0B8"/>
-        <rect x="8" y="40" width="12" height="12" rx="3" fill="#BFE2FF" stroke="#8EBCE6" stroke-width="1.5"/>
-        <rect x="46" y="40" width="12" height="12" rx="3" fill="#BFE2FF" stroke="#8EBCE6" stroke-width="1.5"/>
-        <rect x="49" y="5" width="9" height="16" rx="2" fill="#F2CFC2"/>
-      </g>
-      <!-- House 2 (Lavender Schoolhouse) -->
-      <g transform="translate(462, 54)">
-        <rect x="0" y="34" width="84" height="54" rx="10" fill="#FFFFFF" stroke="#DDD3F2" stroke-width="2.5"/>
-        <path d="M-10 38 L42 -2 L94 38 Z" fill="#B3A5E8" stroke="#8E7EC9" stroke-width="2.5" stroke-linejoin="round"/>
-        <rect x="31" y="56" width="22" height="32" rx="7" fill="#FFD9A0"/>
-        <circle cx="42" cy="24" r="9" fill="#FFF5C2" stroke="#E0B14A" stroke-width="2"/>
-        <path d="M42 20 L42 24 L45 26" stroke="#8C5900" stroke-width="1.8" stroke-linecap="round"/>
-        <rect x="10" y="48" width="14" height="14" rx="4" fill="#CBE8FF"/>
-        <rect x="60" y="48" width="14" height="14" rx="4" fill="#CBE8FF"/>
-      </g>
-      <!-- House 3 (Butter Shop) -->
-      <g transform="translate(760, 68)">
-        <rect x="0" y="26" width="64" height="44" rx="8" fill="#FFFDF4" stroke="#E8DAB5" stroke-width="2.5"/>
-        <path d="M-7 28 L32 0 L71 28 Z" fill="#FFD97D" stroke="#E0AE38" stroke-width="2.5" stroke-linejoin="round"/>
-        <rect x="18" y="42" width="28" height="28" rx="6" fill="#FFCEBC"/>
-        <path d="M12 40 Q20 48 28 40 Q36 48 44 40 Q52 48 56 40" stroke="#FF8A80" stroke-width="4" fill="none" stroke-linecap="round"/>
-      </g>
-      <!-- Trees -->
-      <g>
-        <rect x="255" y="102" width="8" height="24" rx="3" fill="#B88E68"/>
-        <circle cx="259" cy="92" r="19" fill="#9EDBB4"/>
-        <circle cx="249" cy="97" r="13" fill="#8CD0A6"/>
-        <circle cx="268" cy="95" r="12" fill="#B0E4C3"/>
-        <circle cx="252" cy="87" r="3" fill="#FFADAD"/>
-        <circle cx="267" cy="91" r="3" fill="#FFE28A"/>
-      </g>
-      <g>
-        <rect x="655" y="106" width="8" height="22" rx="3" fill="#B88E68"/>
-        <circle cx="659" cy="96" r="18" fill="#A5E0BC"/>
-        <circle cx="670" cy="100" r="12" fill="#8FD4AA"/>
-        <circle cx="652" cy="92" r="3" fill="#FFD6E0"/>
-      </g>
-      <g>
-        <rect x="44" y="108" width="7" height="22" rx="3" fill="#B88E68"/>
-        <circle cx="47" cy="98" r="16" fill="#9BDAB3"/>
-      </g>
-      <!-- Front Hill -->
-      <path d="M0 135 Q290 105 560 138 T1000 122 L1000 180 L0 180 Z" fill="url(#hillFront)"/>
-      <!-- Winding Path -->
-      <path d="M495 142 Q475 162 520 180 L558 180 Q512 162 518 142 Z" fill="#FFF0D1" opacity="0.88"/>
-      <!-- Little Flowers -->
-      <g>
-        <circle cx="195" cy="150" r="4.5" fill="#FFF"/><circle cx="195" cy="150" r="2" fill="#FFD97D"/>
-        <circle cx="330" cy="144" r="4.5" fill="#FFD6E0"/><circle cx="330" cy="144" r="2" fill="#FFF"/>
-        <circle cx="690" cy="148" r="4.5" fill="#FFF"/><circle cx="690" cy="148" r="2" fill="#FF9E8A"/>
-        <circle cx="840" cy="154" r="5" fill="#E8DEF8"/><circle cx="840" cy="154" r="2" fill="#FFE599"/>
-      </g>
+    <svg width="100%" viewBox="0 0 1536 340" preserveAspectRatio="xMidYMax slice" role="img" aria-label="위드 빌리지 마을 풍경" style="display:block;">
+      ${villageImage('background', { x: 768, y: 900 })}
+      ${items.map(([name, x, y, scale]) => villageImage(name, { x, y, scale })).join('')}
     </svg>
   `;
 }
 
-// 학급 협동 목표 나무 SVG (진행률에 따라 4단계 성장!)
-export function renderVillageTree(percent = 0, size = 180) {
+// 학급 협동 목표 나무: 새싹 → 어린 나무 → 큰 나무 → 꽃 → 목표를 이루면 사과와 별
+export function villageTreeStage(percent = 0) {
   const p = Math.max(0, Math.min(100, percent));
-  const stage = p < 25 ? 1 : p < 55 ? 2 : p < 85 ? 3 : 4;
-  return `
-    <svg width="${size}" height="${size}" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
-      <!-- Ground -->
-      <ellipse cx="100" cy="172" rx="68" ry="18" fill="#C8EFC8"/>
-      <ellipse cx="100" cy="170" rx="44" ry="10" fill="#B2E4B5"/>
-      ${stage === 1 ? `
-        <path d="M100 168 Q99 140 100 124" stroke="#78B881" stroke-width="7" stroke-linecap="round" fill="none"/>
-        <ellipse cx="83" cy="120" rx="18" ry="11" transform="rotate(-24 83 120)" fill="#8FD6A3"/>
-        <ellipse cx="117" cy="120" rx="18" ry="11" transform="rotate(24 117 120)" fill="#7DC993"/>
-      ` : ''}
-      ${stage === 2 ? `
-        <rect x="92" y="106" width="16" height="64" rx="7" fill="#C49A72"/>
-        <circle cx="100" cy="96" r="34" fill="#8FD6A3"/>
-        <circle cx="76" cy="108" r="22" fill="#7EC995"/>
-        <circle cx="124" cy="108" r="22" fill="#9EE0B0"/>
-        <circle cx="92" cy="86" r="5" fill="#FFF"/>
-        <circle cx="115" cy="98" r="5" fill="#FFD6E0"/>
-      ` : ''}
-      ${stage === 3 ? `
-        <rect x="89" y="96" width="22" height="76" rx="9" fill="#BA8E66"/>
-        <circle cx="100" cy="82" r="46" fill="#82CE9A"/>
-        <circle cx="64" cy="98" r="30" fill="#73C28C"/>
-        <circle cx="136" cy="98" r="30" fill="#96DCAA"/>
-        <circle cx="80" cy="68" r="6" fill="#FFD6E0"/>
-        <circle cx="120" cy="64" r="6" fill="#FFE599"/>
-        <circle cx="104" cy="96" r="6" fill="#FFF"/>
-        <circle cx="62" cy="92" r="5" fill="#FFE599"/>
-        <circle cx="138" cy="102" r="5" fill="#FFD6E0"/>
-      ` : ''}
-      ${stage === 4 ? `
-        <rect x="87" y="92" width="26" height="80" rx="10" fill="#B5855C"/>
-        <circle cx="100" cy="76" r="54" fill="#7AC994"/>
-        <circle cx="56" cy="94" r="34" fill="#6BBF86"/>
-        <circle cx="144" cy="94" r="34" fill="#8DD6A3"/>
-        <circle cx="100" cy="48" r="30" fill="#9AE0AF"/>
-        <circle cx="72" cy="56" r="8" fill="#FFE28A" stroke="#E0A128" stroke-width="2"/>
-        <circle cx="126" cy="58" r="8" fill="#FFE28A" stroke="#E0A128" stroke-width="2"/>
-        <circle cx="98" cy="86" r="8" fill="#FF9E8A"/>
-        <circle cx="58" cy="96" r="7" fill="#FFD6E0"/>
-        <circle cx="142" cy="92" r="7" fill="#FFE28A" stroke="#E0A128" stroke-width="2"/>
-        <circle cx="116" cy="106" r="6" fill="#FFF"/>
-        <text x="100" y="28" text-anchor="middle" font-size="22">✨</text>
-      ` : ''}
-    </svg>
-  `;
+  return `tree${p < 15 ? 1 : p < 40 ? 2 : p < 70 ? 3 : p < 100 ? 4 : 5}`;
+}
+
+export function renderVillageTree(percent = 0, size = 180) {
+  return `<svg width="${size}" height="${size}" viewBox="-232 -456 464 464" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${villageImage(villageTreeStage(percent))}</svg>`;
 }
 
 const BG_MAP = {

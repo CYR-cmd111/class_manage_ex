@@ -191,7 +191,8 @@ npm test
         ├── mathBank.js       # ★ 일일수학 단원별 문제 만들기·채점 (서버와 ② 방식이 함께 씀)
         ├── village.js        # ★ 마을 짓기 규칙 (서버와 ② 방식이 함께 씀)
         ├── diaryCheck.js     # ★ 대충 쓴 글 알아채기
-        ├── villageArt.js     # 건물·마을 풍경 그림
+        ├── villageArt.js     # 건물·마을 풍경 배치
+        ├── villageImages.js  # 마을 그림 조각 크기표 (그림은 public/img/village)
         ├── dailyMath.js      # ★ 일일수학 자동 출제·풀이·보상 규칙 (서버와 ② 방식이 함께 씀)
         ├── recurringTasks.js # ★ 요일마다 나오는 주기적 과제 규칙 (서버와 ② 방식이 함께 씀)
         ├── auditLog.js       # ★ 감사 로그: 무엇을 어떻게 기록할지 (서버와 ② 방식이 함께 씀)

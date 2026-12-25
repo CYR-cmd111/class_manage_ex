@@ -178,10 +178,10 @@ button, input, textarea, select {
   overflow: hidden;
   border: 2.5px solid #f0dfc8;
   box-shadow: var(--shadow-md);
-  background: linear-gradient(180deg, #dcf2ff 0%, #fff4dc 100%);
+  background: linear-gradient(180deg, #f3fbff 0%, #d0eefd 85%); /* 아래 그림의 하늘색으로 이어져요 */
   margin-bottom: 22px;
 }
-.hero-banner svg {
+.hero-banner > svg {
   display: block;
   width: 100%;
   height: auto;
